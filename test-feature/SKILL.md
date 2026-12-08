@@ -57,7 +57,9 @@ node ~/.claude/skills/tooling/cli.mjs complexity-scoring.modelForGate '["grading
 ```
 
 Returns `{"model": "sonnet5" | "opus5", "note": "..."}`. Check the required tier against the model
-actually powering this session. If the session already meets or exceeds it, continue. If not, tell
+actually powering this session. If the session already meets or exceeds it, continue. **If the
+`advisor` tool is enabled, skip the ask below:** call `advisor` before grading and note
+`model gate: advisor active` in the report header (`_shared/session-rules.md` §1). Otherwise, tell
 the user the plan's complexity, the chosen `--optimism` level, and the required tier; ask them to
 switch (`/model`) and wait — don't grade a High-complexity feature at optimism 4-5 under a
 lower-tier model "just this once." If they explicitly choose to proceed anyway, note it in the
@@ -82,6 +84,13 @@ level; it's a flat Sonnet 5 floor either way.
 
 Levels 1–2 reason statically over the diff and are cheap. Levels 3–5 build and run for real, and
 cost accordingly — say so before starting a level 4 or 5 run on a large repo.
+
+**Automate every run.** Levels 3–5 execute tests through the repo's own framework, and any UI, E2E
+or API behaviour the feature adds is exercised with Playwright (the repo's setup, else
+`~/.claude/skills/browser-runner/runner.mjs`) rather than judged from source. Rule, preference
+table and the ask-the-user fallback: `~/.claude/skills/_shared/session-rules.md` §2. Where a check
+cannot be automated, ask the user (with alternatives) instead of dropping to static reasoning, and
+record `automation: <method>` per check in the report.
 
 ## 2 — Stack detection and coverage
 
@@ -133,8 +142,10 @@ Overall % and per-file %, bucketed:
 
 For changed and critical files, **list the specific uncovered lines and branches**.
 
-If no marker matches, or the repo has no test projects at all, say so explicitly and switch to
-static reasoning for the rest of the review.
+If no marker matches, or the repo has no test projects at all, say so explicitly and **ask the user
+how to proceed** (`_shared/session-rules.md` §2): offer adding a minimal automated test or
+Playwright check, supplying the command, or static reasoning for the rest of the review (labelled
+as such at optimism 3+). At optimism 1–2 static reasoning stays the default.
 
 **Read the repo's own docs before judging anything.** `map.mjs scan` reports them as
 `projectDocs`. A `CLAUDE.md` or `ONBOARDING.md` states the real build and test commands, the
@@ -169,7 +180,8 @@ features are traced across the seam.
 
 **Never state a coverage number, a pass/fail, or a "tests are effective" claim without showing
 the command output it came from.** Run the real tools whenever the project builds. If the build
-fails or the tooling is missing, say so explicitly and fall back to static reasoning — clearly
+fails or the tooling is missing, say so explicitly and ask the user how to proceed
+(`_shared/session-rules.md` §2) before falling back to static reasoning — which is then clearly
 labelled as an estimate, not a measurement.
 
 ## 4 — Test effectiveness

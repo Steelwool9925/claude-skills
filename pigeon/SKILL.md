@@ -61,7 +61,8 @@ The required model is also written as a `Required model:` line at the top of eac
 the two must agree (this table is the source of truth if they ever drift). It is a **minimum**
 (Haiku < Sonnet < Opus). Only Opus personas (8) justify a switch; every model change busts the
 prompt cache, so personas are sized to avoid switching. Persona 2 defers its Opus escalation to
-`plan-feature`'s own complexity gate (score 8–10), which asks the user to `/model` itself.
+`plan-feature`'s own complexity gate (score 8–10), which asks the user to `/model` itself unless
+the advisor is enabled. With the advisor enabled, persona 8 is the only persona that asks.
 
 ## 2 — The hop loop
 
@@ -77,7 +78,13 @@ Repeat until a handoff's `Next:` is `"none — run complete"`:
      escalation is `plan-feature`'s own gate and is not re-checked here.
    - Running model equals or exceeds the minimum → continue to step 2. If it exceeds it, add one
      line to the telegraph: "running <model>; <persona> needs only <minimum>". Never stop for it.
-   - Running model is below the minimum → **hard stop.** Do no persona work, write no handoff, change nothing. Say, plainly:
+   - **Advisor enabled** (an `advisor` tool is callable — `_shared/session-rules.md` §1) and the
+     persona is **not** `cybersecurity-expert` → no switch ask, no hard stop, no waiver phrase.
+     Continue to step 2 and add to the telegraph: "model gate: advisor active (running <model>;
+     <persona> needs <minimum>)". The persona's own `Advisor:` call covers the review. Persona 2's
+     Opus escalation inside `plan-feature` is waived the same way.
+   - Running model is below the minimum (advisor not enabled, **or** the persona is
+     `cybersecurity-expert`, which is never waived) → **hard stop.** Do no persona work, write no handoff, change nothing. Say, plainly:
      the persona, the required model, the running model, and the one fix: run
      `/model <required-id>`, then `/pigeon --resume <Name>` (the previous handoff already names
      this persona in `Next:`). On hop 1 of a fresh run there is no handoff yet, so the fix is
@@ -157,7 +164,12 @@ folder, keeping only `RUN_LOG.md`.
 - Never spawn a subagent, anywhere in this skill.
 - Every persona runs on at least its required model (§1 table), enforced by the §2 step 1a gate:
   hard stop when below, lifted per hop only by the user typing "i waive the model
-  change". A skill a persona invokes keeps its own model-tier gates on top of this one.
+  change". With the advisor enabled the gate is waived for every persona except
+  `cybersecurity-expert`, which still stops and asks. A skill a persona invokes keeps its own
+  model-tier gates on top of this one (each is likewise waived by an enabled advisor).
+- Every persona that tests, verifies or grades follows `_shared/session-rules.md` §2: automation
+  first (Playwright or the stack's framework), and a user ask with named alternatives when it
+  cannot be automated.
 - Personas with an `Advisor:` line call the native `advisor` tool per §2a; it is never a subagent.
 - Never switch, claim to switch, or pretend to have switched models — only the user can run
   `/model`.

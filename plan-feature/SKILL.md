@@ -103,7 +103,9 @@ node ~/.claude/skills/tooling/cli.mjs complexity-scoring.modelForGate '["feature
 
 Returns `{"model": "sonnet5" | "opus5", "note": "no subagents"}` (1-7 → Sonnet 5, 8-10 → Opus 5).
 Check the required tier against the model actually powering this session (stated in your own
-system prompt). If the session already meets or exceeds it, continue. If not, tell the user the
+system prompt). If the session already meets or exceeds it, continue. **If the `advisor` tool is
+enabled, skip the ask below:** call `advisor` before designing and note `model gate: advisor active`
+in the plan header (`_shared/session-rules.md` §1). If not enabled and below tier, tell the user the
 score and that this design needs to run on the required model — ask them to switch (`/model`)
 before you continue, and wait; don't proceed on a lower tier "just this once." If they explicitly
 choose to proceed anyway, note in the plan's header that it was designed below the required tier,

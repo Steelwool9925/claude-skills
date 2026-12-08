@@ -50,7 +50,9 @@ node ~/.claude/skills/tooling/cli.mjs complexity-scoring.modelForGate '["mapLeve
 
 `fullBuildOrUpdate` returns `{"model":"sonnet5"}`; `verify` returns `{"model":null, "note":"..."}` —
 a `null` model means no floor applies (a zero-token deterministic script check). Check the required
-tier against the model actually powering this session. If it falls short, tell the user and ask
+tier against the model actually powering this session. **If the `advisor` tool is enabled, skip
+the switch ask:** call `advisor` once after Preflight and note `model gate: advisor active` in
+`index.md`'s header (`_shared/session-rules.md` §1). Otherwise, if it falls short, tell the user and ask
 them to switch (`/model`) before proceeding, and wait — don't run a build or update under a lower
 tier "just this once." If they explicitly choose to proceed anyway, note it in `index.md`'s header.
 

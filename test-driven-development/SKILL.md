@@ -207,6 +207,14 @@ Keep tests green. Don't add behavior.
 
 Next failing test for next feature.
 
+## Automate the test
+
+Every red/green cycle runs through a test-automation framework, never by eyeballing: the repo's own
+runner for unit and logic tests, Playwright for UI, E2E and API behaviour (extend the repo's setup
+first). If the behaviour cannot be put under an automated test, stop and ask the user, stating what
+cannot be automated, why, and the alternatives (install the tool, user-run steps, static review) —
+see `~/.claude/skills/_shared/session-rules.md` §2. A manual check is never silently substituted.
+
 ## Good Tests
 
 | Quality | Good | Bad |
