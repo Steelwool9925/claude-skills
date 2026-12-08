@@ -23,6 +23,13 @@ const SHELL_TOOLS = /^(Bash|PowerShell)$/
 const MUTATING_SHELL = /(^|[\s;&|(])(git\s+(commit|push|merge|rebase|reset|checkout|cherry-pick|stash|apply|am)|rm|mv|cp|mkdir|touch|tee|sed\s+-i|npm\s+(i|install|uninstall|version)|Set-Content|Add-Content|Out-File|New-Item|Remove-Item|Move-Item|Copy-Item)\b|>>?\s*(?!\/dev\/null|&)[^\s&|]/i
 
 const mentionsHandoff = s => /\.claude[\\/]+handoff/i.test(String(s || ''))
+
+/** Drop heredoc bodies and quoted strings so words or `>` inside text (echo "a > b", commit messages) are not read as commands or redirects. */
+export function stripQuoted (cmd) {
+  return String(cmd || '')
+    .replace(/(<<-?\s*['"]?(\w+)['"]?[^\n]*\n)[\s\S]*?\n[ \t]*\2[ \t]*(?=\n|$)/g, '$1')
+    .replace(/"(?:\\.|[^"\\])*"|'[^']*'/g, '""')
+}
 const safeName = p => (p || 'unknown').replace(/[^A-Za-z0-9]/g, '-')
 
 /** Does this tool call change files (other than the handoff folder itself)? */
@@ -31,7 +38,7 @@ export function isMutation (input) {
   if (MUTATING_TOOLS.test(tool)) { const f = targetPath(input); return !!f && !mentionsHandoff(f) }
   if (SHELL_TOOLS.test(tool)) {
     const c = (input.tool_input && input.tool_input.command) || ''
-    return !mentionsHandoff(c) && MUTATING_SHELL.test(c)
+    return !mentionsHandoff(c) && MUTATING_SHELL.test(stripQuoted(c))
   }
   return false
 }
