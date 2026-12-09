@@ -223,15 +223,16 @@ test('required: SessionStart clears stale subagents; no waiting when nothing run
   assert.equal(evaluate(ev(id, 'Stop'), at(1, 5)).decision, 'block')
 })
 
-test('required: "run /clear" only ever comes from the subagent; the threshold decides whether it may say it', () => {
+test('required: the model never says "run /clear"; the hook prints it at the threshold', () => {
   const a = { problems: ['x'], dir: '/d', name: 'p.md', existed: true, row: '| r |', sections: ['s'] }
   const plain = message(a)
   assert.match(plain, /CLEAR RULE: you must NOT say "run \/clear"/)
   assert.match(plain, /NOT to mention \/clear/)
-  assert.doesNotMatch(plain, /exactly the line "Run \/clear\."/)
+  assert.match(plain, /threshold was not hit/)
   const hit = message(a, { threshold: true })
-  assert.match(hit, /END its final report with exactly the line "Run \/clear\."/)
-  assert.doesNotMatch(hit, /NOT to mention \/clear/)
+  assert.match(hit, /this hook itself shows the user the clear line/)
+  assert.match(hit, /NOT to mention \/clear/)
+  assert.doesNotMatch(hit, /END its final report/)
   // the refusal text no longer tells anyone to /clear
   clean()
   const id = sid()
@@ -244,25 +245,45 @@ test('required: "run /clear" only ever comes from the subagent; the threshold de
 
 test('required: thresholdHit reads the per-session flag; Stop message follows it', () => {
   const flagDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hook-flag-'))
-  const name = root.replace(/[^A-Za-z0-9]/g, '-')
   const input = { cwd: root, transcript_path: 'C:/t/sess-abc.jsonl' }
   assert.equal(thresholdHit(input, flagDir), false) // no flag file
-  fs.writeFileSync(path.join(flagDir, `${name}.requested`), JSON.stringify({ sessionId: 'other' }))
-  assert.equal(thresholdHit(input, flagDir), false) // flag from another session
-  fs.writeFileSync(path.join(flagDir, `${name}.requested`), JSON.stringify({ sessionId: 'sess-abc' }))
+  fs.writeFileSync(path.join(flagDir, 'sess-abc.requested'), JSON.stringify({ sessionId: 'other' }))
+  assert.equal(thresholdHit(input, flagDir), false) // flag names another session
+  fs.writeFileSync(path.join(flagDir, 'sess-abc.requested'), JSON.stringify({ sessionId: 'sess-abc' }))
   assert.equal(thresholdHit(input, flagDir), true)
+  assert.equal(thresholdHit({ ...input, cwd: path.join(root, 'sub', 'dir') }, flagDir), true) // keyed by session: a cd changes nothing
   assert.equal(thresholdHit({ cwd: root }, flagDir), false) // no transcript path: cannot tell
-  fs.writeFileSync(path.join(flagDir, `${name}.waived`), JSON.stringify({ sessionId: 'sess-abc' }))
+  fs.writeFileSync(path.join(flagDir, 'sess-abc.waived'), JSON.stringify({ sessionId: 'sess-abc' }))
   assert.equal(thresholdHit(input, flagDir), false) // user waived the clear: no clear line
-  fs.rmSync(path.join(flagDir, `${name}.waived`))
+  fs.rmSync(path.join(flagDir, 'sess-abc.waived'))
   clean()
   const id = sid()
   process.env.CLAUDE_HANDOFF_FLAG_DIR = flagDir
   try {
+    const stop = (ts, tp) => evaluate({ ...ev(id, 'Stop'), transcript_path: tp }, at(ts))
     evaluate(ev(id, 'SessionStart'), at(0))
-    const r = evaluate({ ...ev(id, 'Stop'), transcript_path: 'C:/t/sess-abc.jsonl' }, at(1)).reason
-    assert.match(r, /END its final report with exactly the line "Run \/clear\."/)
-    const r2 = evaluate({ ...ev(id, 'Stop'), transcript_path: 'C:/t/another.jsonl' }, at(1, 30)).reason
-    assert.match(r2, /NOT to mention \/clear/)
+    assert.doesNotMatch(stop(1, 'C:/t/sess-abc.jsonl').reason, /END its final report/) // invalid: still a block, no clear talk
+    write('p.md', GOOD, at(2))
+    write('LEDGER.md', '| t | p.md | Created | s |\n', at(2, 5))
+    const shown = stop(2, 'C:/t/sess-abc.jsonl') // valid + threshold hit: the HOOK shows the clear line to the user
+    assert.match(shown.systemMessage, /Run \/clear/)
+    assert.equal(stop(2, 'C:/t/sess-abc.jsonl'), null) // only once
+    const id2 = sid()
+    evaluate(ev(id2, 'SessionStart'), at(0))
+    assert.equal(evaluate({ ...ev(id2, 'Stop'), transcript_path: 'C:/t/another.jsonl' }, at(2, 10)), null) // different session: silent
   } finally { delete process.env.CLAUDE_HANDOFF_FLAG_DIR }
+})
+
+test('required: the handoff deny ignores commit-message prose but not real writes (same simple command only)', () => {
+  const sh = command => mainWriteViolation({ tool_name: 'Bash', tool_input: { command } })
+  const p = '.claude/handoff'
+  assert.equal(sh(`git commit -m "note about ${p} folder"`), null) // -m prose
+  assert.equal(sh(`git commit -F - <<'EOF'\nmentions ${p}/LEDGER.md\nEOF`), null) // heredoc body
+  assert.equal(sh(`git commit -m x && tail -1 ${p}/LEDGER.md`), null) // read-only mention in another command
+  assert.equal(sh(`ls ${p}; git add -A`), null)
+  assert.ok(sh(`cp x ${p}/y.md`)) // real write
+  assert.ok(sh(`echo hi >> ${p}/LEDGER.md`))
+  assert.ok(sh(`echo hi > "${p}/a.md"`)) // quoted target still caught
+  assert.ok(sh(`cat a | tee ${p}/b.md`))
+  assert.ok(sh(`git status && rm ${p}/old.md`)) // chained, second command writes
 })

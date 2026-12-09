@@ -51,15 +51,24 @@ export function isMutation (input) {
  * Only the Haiku subagent writes the handoff. Returns the reason when the MAIN session (no `agent_id` in the
  * payload; subagent calls carry one) tries to write or mutate anything under .claude/handoff, else null.
  */
+/** Remove heredoc bodies and -m/--message arguments: prose that may name the handoff folder without touching it. */
+export function stripMessages (cmd) {
+  return String(cmd || '')
+    .replace(/(<<-?\s*['"]?(\w+)['"]?[^\n]*\n)[\s\S]*?\n[ \t]*\2[ \t]*(?=\n|$)/g, '$1')
+    .replace(/(\s(?:-m|--message)(?:\s+|=))("(?:\\.|[^"\\])*"|'[^']*')/g, '$1""')
+}
+
+/** Does one shell command both mutate and name the handoff folder in the SAME simple command? */
+export function shellWritesHandoff (cmd) {
+  return stripMessages(cmd).split(/\|\||&&|;|\||\n/).some(seg => mentionsHandoff(seg) && MUTATING_SHELL.test(stripQuoted(seg)))
+}
+
 export function mainWriteViolation (input) {
   if (!input || input.agent_id) return null
   const tool = input.tool_name || ''
   let hit = false
   if (MUTATING_TOOLS.test(tool)) hit = mentionsHandoff(targetPath(input))
-  else if (SHELL_TOOLS.test(tool)) {
-    const c = (input.tool_input && input.tool_input.command) || ''
-    hit = mentionsHandoff(c) && MUTATING_SHELL.test(stripQuoted(c))
-  }
+  else if (SHELL_TOOLS.test(tool)) hit = shellWritesHandoff((input.tool_input && input.tool_input.command) || '')
   return hit ? 'Only a Haiku subagent may write the handoff or LEDGER.md. Dispatch one with the Agent tool (model "haiku") and a self-contained brief; do not write these files from the main session.' : null
 }
 
@@ -102,15 +111,17 @@ export function assess ({ root, baseline = 0, sections, fsx = realFs, now = new 
   return { ok: problems.length === 0, problems, dir: norm(dir), name, existed: !!newest, row: ledgerRow(name, newest ? 'Updated' : 'Created', now), sections: sections.map(s => s.name) }
 }
 
-/** Did this session cross the ~200k context threshold (the threshold hook leaves a per-session flag file)? */
+/**
+ * Did this session cross the ~200k context threshold? The threshold hook leaves a flag file keyed by the
+ * SESSION id (transcript file name), so a shell `cd` cannot lose it. Waived sessions count as not hit.
+ */
 export function thresholdHit (input, flagDir = process.env.CLAUDE_HANDOFF_FLAG_DIR || path.join(os.homedir(), '.claude', 'handoff')) {
   try {
-    if (!input || !input.cwd || !input.transcript_path) return false
+    if (!input || !input.transcript_path) return false
     const sessionId = path.basename(String(input.transcript_path)).replace(/\.jsonl$/i, '')
-    const flag = JSON.parse(fs.readFileSync(path.join(flagDir, `${safeName(input.cwd)}.requested`), 'utf8'))
+    const flag = JSON.parse(fs.readFileSync(path.join(flagDir, `${sessionId}.requested`), 'utf8'))
     if (!flag || flag.sessionId !== sessionId) return false
-    // The user waived the clear for this session: no clear instruction either.
-    try { if (JSON.parse(fs.readFileSync(path.join(flagDir, `${safeName(input.cwd)}.waived`), 'utf8')).sessionId === sessionId) return false } catch {}
+    try { if (JSON.parse(fs.readFileSync(path.join(flagDir, `${sessionId}.waived`), 'utf8')).sessionId === sessionId) return false } catch {}
     return true
   } catch { return false }
 }
@@ -121,7 +132,7 @@ export function message (a, opts = {}) {
     `Problems:\n${a.problems.map(p => `- ${p}`).join('\n')}`,
     `WHO WRITES IT: ONLY a Haiku subagent. You, the main session, must not write the handoff or LEDGER.md: a PreToolUse hook denies it. This is the one standing exception to the no-subagent rule (global CLAUDE.md, Handoffs). Dispatch ONE subagent with the Agent tool, model "haiku", even if this session is itself on Haiku. Its prompt must be self-contained (it cannot see this conversation): (a) a brief from you covering task and goal, key decisions and user answers, files touched, exact next steps; (b) the absolute paths below; (c) an instruction to read the existing handoff plus \`git status\` and \`git diff --stat\`, merge them with your brief, and take the ledger time from \`date "+%Y-%m-%d %H:%M:%S %z"\`; (d) steps 1 and 2 below, copied in as ITS task.`,
     `FALLBACK: if the Agent call is denied or errors, or the subagent's result still fails this check, do not write it yourself. Tell the user: "The Haiku subagent could not write the handoff. Switch the model to Haiku (/model haiku) and set handoff.mainWrite to true in ~/.claude/skills/tooling/hooks/hooks.config.json so it may write it directly; then switch back and set it to false." Then wait.`,
-    `CLEAR RULE: you must NOT say "run /clear" or tell the user to clear; that phrase may only come from the subagent's answer. ${opts.threshold ? 'The context threshold was hit, so tell the subagent to END its final report with exactly the line "Run /clear."' : 'The context threshold was not hit, so tell the subagent NOT to mention /clear.'}`,
+    `CLEAR RULE: you must NOT say "run /clear" or tell the user to clear. ${opts.threshold ? 'The context threshold was hit: this hook itself shows the user the clear line once the handoff is valid, so say nothing about it.' : 'The context threshold was not hit.'} Tell the subagent NOT to mention /clear.`,
     `THE SUBAGENT'S TASK (not yours):`,
     `1. ${a.existed ? 'Update and OVERWRITE' : 'Create'} ${a.dir}/${a.name} (project folder only, never ~/.claude/handoff; never a second or dated copy). Headings required for: ${a.sections.join(', ')}. Restate the 30-minute milestone pacing rule in the Pacing section.`,
     `2. Then append this row to ${a.dir}/LEDGER.md (append-only; create it with the header \`| Date/time | File | Action | Summary |\` if missing; fill in the summary):\n${a.row}`
@@ -179,7 +190,16 @@ export function evaluate (input, now = new Date(), fsx = realFs, cfg = loadConfi
       const root = projectRoot(input.cwd)
       if (!root) return null
       const a = assess({ root, baseline: baselineOf(st), sections: cfg.sections, fsx, now })
-      if (a.ok) { if (st.blocks) writeState(sid, { ...st, blocks: 0 }); return null }
+      if (a.ok) {
+        // Context threshold hit and the handoff is now valid: the HOOK tells the user to clear, once (the subagent's
+        // report is not reliably shown to the user, and the model must stay silent about it).
+        if (!st.clearShown && thresholdHit(input)) {
+          writeState(sid, { ...st, blocks: 0, clearShown: true })
+          return { systemMessage: 'Context threshold reached and the handoff is written. Run /clear to continue; your next message resumes from the handoff.' }
+        }
+        if (st.blocks) writeState(sid, { ...st, blocks: 0 })
+        return null
+      }
       // A subagent is still running (the handoff writer, usually): stay silent and let it finish. Its completion
       // wakes the model, the next Stop re-validates. Entries older than agentWaitMs are ignored (stuck/crashed).
       const waitMs = cfg.agentWaitMs || 300000
