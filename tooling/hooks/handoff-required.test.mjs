@@ -4,12 +4,15 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { evaluate, assess, isMutation, projectRoot, message, mainWriteViolation, thresholdHit } from './handoff-required.mjs'
+import { evaluate as evaluateRaw, assess, isMutation, projectRoot, message, mainWriteViolation, thresholdHit } from './handoff-required.mjs'
 import { loadConfig, readState } from './lib.mjs'
 
 process.env.CLAUDE_HOOKS_STATE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'hook-state-req-'))
 delete process.env.CLAUDE_HANDOFF_SKIP
 const cfg = loadConfig().handoff
+// The hook only acts once the ~200k threshold flag is set. Tests default to "threshold hit"; override per call or flip thrOn.
+let thrOn = true
+const evaluate = (input, now, fsx, c, thr = () => thrOn) => evaluateRaw(input, now, fsx, c, thr)
 let n = 0
 const sid = () => `req-session-${++n}`
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hook-req-proj-'))
@@ -62,7 +65,7 @@ test('required: Stop blocks until valid, every time, even in a read-only session
   evaluate(ev(id, 'SessionStart'), at(0))
   const first = evaluate(ev(id, 'Stop'), at(1))
   assert.equal(first.decision, 'block')
-  assert.match(first.reason, /non-negotiable/)
+  assert.match(first.reason, /HANDOFF REQUIRED/)
   assert.match(first.reason, /Pacing/i)
   assert.match(first.reason, /\| p?[^|]*\.md \| Created \|/)
   assert.match(first.reason, /Haiku subagent/) // the handoff is a Haiku subagent's job
@@ -245,14 +248,12 @@ test('required: a compaction or resume SessionStart keeps the running subagent a
   assert.doesNotMatch(evaluate(ev(id, 'Stop'), at(2, 10)).reason, /Last counted work/)
 })
 
-test('required: "run /clear" only at the threshold: the subagent ends with it and the model relays it verbatim', () => {
+test('required: the block message tells the subagent to end with "Run /clear." and the model to relay it verbatim', () => {
   const a = { problems: ['x'], dir: '/d', name: 'p.md', existed: true, row: '| r |', sections: ['s'] }
-  const plain = message(a)
-  assert.match(plain, /CLEAR RULE: you must NOT say "run \/clear"/)
-  assert.match(plain, /NOT to mention \/clear/)
-  assert.match(plain, /threshold was not hit/)
-  assert.doesNotMatch(plain, /END its final report/)
-  const hit = message(a, { threshold: true })
+  const hit = message(a)
+  assert.match(hit, /context threshold reached/)
+  assert.doesNotMatch(hit, /no-subagent rule/)
+  assert.match(hit, /ONLY a Haiku subagent/)
   assert.match(hit, /END its final report with exactly the line "Run \/clear\."/)
   assert.match(hit, /relay that line to the user VERBATIM/)
   assert.match(hit, /Never say it before the handoff is valid/)
@@ -284,10 +285,10 @@ test('required: thresholdHit reads the per-session flag; the block message follo
   const id = sid()
   process.env.CLAUDE_HANDOFF_FLAG_DIR = flagDir
   try {
-    const stop = (ts, tp) => evaluate({ ...ev(id, 'Stop'), transcript_path: tp }, at(ts))
+    const stop = (ts, tp) => evaluateRaw({ ...ev(id, 'Stop'), transcript_path: tp }, at(ts)) // the real thresholdHit
     evaluate(ev(id, 'SessionStart'), at(0))
     assert.match(stop(1, 'C:/t/sess-abc.jsonl').reason, /END its final report with exactly the line "Run \/clear\."/) // threshold session
-    assert.match(stop(1, 'C:/t/another.jsonl').reason, /NOT to mention \/clear/) // other session: no clear talk
+    assert.equal(stop(1, 'C:/t/another.jsonl').decision, undefined) // other session, no flag: nothing is demanded (only the one-time hint)
     write('p.md', GOOD, at(2))
     write('LEDGER.md', '| t | p.md | Created | s |\n', at(2, 5))
     assert.equal(stop(2, 'C:/t/sess-abc.jsonl'), null) // valid: the hook itself prints nothing (the model relays the subagent's line)
@@ -306,4 +307,63 @@ test('required: the handoff deny ignores commit-message prose but not real write
   assert.ok(sh(`echo hi > "${p}/a.md"`)) // quoted target still caught
   assert.ok(sh(`cat a | tee ${p}/b.md`))
   assert.ok(sh(`git status && rm ${p}/old.md`)) // chained, second command writes
+})
+
+test('required: below the threshold nothing is blocked and /clear is free; at the threshold both apply', () => {
+  clean()
+  const id = sid()
+  thrOn = false
+  try {
+    evaluate(ev(id, 'SessionStart'), at(0))
+    evaluate(ev(id, 'UserPromptSubmit', { prompt: 'do work' }), at(0, 5))
+    evaluate(ev(id, 'PostToolUse', { tool_name: 'Edit', tool_input: { file_path: path.join(root, 'src.js') } }), at(1))
+    const quiet = evaluate(ev(id, 'Stop'), at(2))
+    assert.equal(quiet.decision, undefined) // work done, no handoff, but no threshold: never blocks
+    assert.match(quiet.systemMessage, /Type \/handoff/) // ...only the one-time hint
+    assert.equal(evaluate(ev(id, 'Stop'), at(2, 1)), null) // hint is once per session
+    assert.equal(evaluate(ev(id, 'UserPromptSubmit', { prompt: '/clear' }), at(2, 5)), null) // /clear free
+    thrOn = true
+    assert.equal(evaluate(ev(id, 'Stop'), at(3)).decision, 'block') // threshold hit: now required
+    assert.match(evaluate(ev(id, 'UserPromptSubmit', { prompt: '/clear' }), at(3, 5)).reason, /\/clear refused/)
+  } finally { thrOn = true }
+})
+
+const GOODLEDGER = f => `| t | ${f} | Created | s |\n`
+test('required: /handoff below the threshold arms a one-shot block with no clear line; it disarms when valid', () => {
+  clean()
+  const id = sid()
+  thrOn = false
+  try {
+    evaluate(ev(id, 'SessionStart'), at(0))
+    evaluate(ev(id, 'UserPromptSubmit', { prompt: 'work' }), at(0, 5))
+    assert.equal(evaluate(ev(id, 'UserPromptSubmit', { prompt: '/handoff' }), at(1)), null) // arms, never blocks the prompt
+    assert.equal(readState(id).manual, true)
+    const b = evaluate(ev(id, 'Stop'), at(2))
+    assert.equal(b.decision, 'block') // blocks below the threshold
+    assert.match(b.reason, /HANDOFF REQUESTED \(manual \/handoff\)/)
+    assert.match(b.reason, /ONLY a Haiku subagent/)
+    assert.doesNotMatch(b.reason, /END its final report/) // no "Run /clear." line
+    assert.match(b.reason, /NOT to say "Run \/clear\."/)
+    assert.equal(evaluate(ev(id, 'UserPromptSubmit', { prompt: '/clear' }), at(2, 5)), null) // /clear stays free
+    write('p.md', GOOD, at(3))
+    write('LEDGER.md', GOODLEDGER('p.md'), at(3, 5))
+    assert.equal(evaluate(ev(id, 'Stop'), at(4)), null) // valid: passes, disarms
+    assert.equal(readState(id).manual, false)
+    evaluate(ev(id, 'PostToolUse', { tool_name: 'Edit', tool_input: { file_path: path.join(root, 'src.js') } }), at(5))
+    assert.equal(evaluate(ev(id, 'Stop'), at(6)).decision, undefined) // later edit: one-shot, never demanded again (only the one-time hint)
+  } finally { thrOn = true }
+})
+
+test('required: /handoff is recognised in both prompt forms and not in look-alikes; threshold plus manual keeps the clear rule', () => {
+  clean()
+  const armed = prompt => { const id = sid(); evaluate(ev(id, 'SessionStart'), at(0)); evaluate(ev(id, 'UserPromptSubmit', { prompt }), at(1)); return readState(id).manual === true }
+  assert.ok(armed('/handoff'))
+  assert.ok(armed('  /handoff now please'))
+  assert.ok(armed('<command-name>/handoff</command-name>\n<command-message>handoff</command-message>'))
+  assert.ok(!armed('/handoff-old'))
+  assert.ok(!armed('please write a /handoff'))
+  const id = sid() // at the threshold the manual flag does not change the message: the clear rule stays
+  evaluate(ev(id, 'SessionStart'), at(0))
+  evaluate(ev(id, 'UserPromptSubmit', { prompt: '/handoff' }), at(1))
+  assert.match(evaluate(ev(id, 'Stop'), at(2)).reason, /END its final report with exactly the line "Run \/clear\."/)
 })

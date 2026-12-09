@@ -23,6 +23,7 @@ hard-pauses for me at the decisions that are mine to make. One further skill,
 | **`/cleanup-crew`** | Stashes, branches off an up-to-date base, restores the work, refreshes docs, and drives a reviewed conventional commit and push ready for a PR. Runs in the calling session's own model (no `model:` override). Its handoff step reads the handoff location from your `CLAUDE.md` (falling back to `~/.claude/handoff/`) and marks a consumed handoff by overwriting it in place, not deleting it. | a branch + commit |
 | **`/roadmap-loop`** | Runs the next `Active` row of `.claude/roadmap.md` end to end: its ticket link, `/execute-plan`, a `/test-feature` + `/kevin` + corrections loop until "ship" with no Critical, `/cleanup-crew`, one PR per repo, then stops at green PRs. It works on GitHub or Azure DevOps (chosen per repo from `origin`), never creates a ticket unless given `--issues`, and never merges by default; with `--merge` it also merges on green CI (in the plan's deployment order), pulls `main`, and repeats until the roadmap phase has no Active rows. Standing authorization is scoped to the repos the running plan names (read from the project, never hard-coded). Never spawns subagents. | issues, PRs, merges, a ledger |
 | **`/pigeon`** | Runs one feature end to end through eleven fixed personas in a single session, chained by handoff documents each persona writes. Several personas call the pipeline skills above as their substantive step; it hard-pauses at the cost/timeline checkpoint, any backward hop and security findings. `--resume` continues a run. | handoff documents |
+| **`/handoff`** | Writes the project handoff on demand, below the ~200k context threshold: arms the `handoff-required` hook for the session, a Haiku subagent writes `.claude/handoff/<file>.md` plus a `LEDGER.md` row, then it disarms. No "Run /clear." line. Without it, a handoff is demanded only at the ~200k threshold. | `.claude/handoff/<file>.md`, `LEDGER.md` row |
 | **`/haiku-split`** | Splits any skill's steps into Haiku-sized tasks and runs them as a chained, context-capped Haiku Workflow with handoff files. Launches only after you confirm each run; judgment and approval steps stay with the main session. | a run folder (task spec + workflow script + notes) |
 
 ### Skill frontmatter
@@ -113,7 +114,7 @@ copy instead:
 
 ```bash
 git clone https://github.com/Steelwool9925/claude-skills.git /tmp/claude-skills
-cp -r /tmp/claude-skills/{execute-plan,plan-feature,test-feature,map-codebase,cleanup-crew,kevin,haiku-split,roadmap-loop,pigeon} ~/.claude/skills/
+cp -r /tmp/claude-skills/{execute-plan,plan-feature,test-feature,map-codebase,cleanup-crew,kevin,haiku-split,roadmap-loop,pigeon,handoff} ~/.claude/skills/
 cp -r /tmp/claude-skills/{systematic-debugging,test-driven-development,finishing-a-development-branch} ~/.claude/skills/
 cp -r /tmp/claude-skills/ui-ux-pro-max ~/.claude/skills/   # optional — standalone, not pipeline
 cp -r /tmp/claude-skills/claude-monitor ~/.claude/skills/   # optional — Windows add-on, not a skill (see claude-monitor/README.md)
@@ -172,7 +173,7 @@ no-worktree policy (each carries the upstream MIT licence as `LICENSE-superpower
 
 ### Note — no subagents, by design
 
-None of these skills dispatch subagents except `/haiku-split`, which launches Haiku segments only after you confirm each run. `/execute-plan`, `/kevin` and `/map-codebase` implement,
+None of these skills dispatch subagents except `/haiku-split` (Haiku segments, only after you confirm each run) and `/handoff` (one Haiku subagent writes the handoff file). `/execute-plan`, `/kevin` and `/map-codebase` implement,
 verify, draft and publish entirely in the calling session — there is nothing to opt into and no
 `Workflow`/dispatch tool dependency to install. The only way a subagent ever runs is you asking for
 one yourself, ad hoc, in the moment, gated by your own harness permission mode or tool-allowlist —
