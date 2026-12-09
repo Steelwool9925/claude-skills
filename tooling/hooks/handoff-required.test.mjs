@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { evaluate, assess, isMutation, projectRoot, message, mainWriteViolation } from './handoff-required.mjs'
+import { evaluate, assess, isMutation, projectRoot, message, mainWriteViolation, thresholdHit } from './handoff-required.mjs'
 import { loadConfig, readState } from './lib.mjs'
 
 process.env.CLAUDE_HOOKS_STATE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'hook-state-req-'))
@@ -221,4 +221,48 @@ test('required: SessionStart clears stale subagents; no waiting when nothing run
   evaluate(ev(id, 'SubagentStart', { agent_id: 'old' }), at(0))
   evaluate(ev(id, 'SessionStart'), at(1))
   assert.equal(evaluate(ev(id, 'Stop'), at(1, 5)).decision, 'block')
+})
+
+test('required: "run /clear" only ever comes from the subagent; the threshold decides whether it may say it', () => {
+  const a = { problems: ['x'], dir: '/d', name: 'p.md', existed: true, row: '| r |', sections: ['s'] }
+  const plain = message(a)
+  assert.match(plain, /CLEAR RULE: you must NOT say "run \/clear"/)
+  assert.match(plain, /NOT to mention \/clear/)
+  assert.doesNotMatch(plain, /exactly the line "Run \/clear\."/)
+  const hit = message(a, { threshold: true })
+  assert.match(hit, /END its final report with exactly the line "Run \/clear\."/)
+  assert.doesNotMatch(hit, /NOT to mention \/clear/)
+  // the refusal text no longer tells anyone to /clear
+  clean()
+  const id = sid()
+  evaluate(ev(id, 'SessionStart'), at(0))
+  evaluate(ev(id, 'PostToolUse', { tool_name: 'Edit', tool_input: { file_path: path.join(root, 'src.js') } }), at(1))
+  const refused = evaluate(ev(id, 'UserPromptSubmit', { prompt: '/clear' }), at(2))
+  assert.doesNotMatch(refused.reason, /then \/clear/)
+  assert.match(refused.reason, /Haiku subagent/)
+})
+
+test('required: thresholdHit reads the per-session flag; Stop message follows it', () => {
+  const flagDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hook-flag-'))
+  const name = root.replace(/[^A-Za-z0-9]/g, '-')
+  const input = { cwd: root, transcript_path: 'C:/t/sess-abc.jsonl' }
+  assert.equal(thresholdHit(input, flagDir), false) // no flag file
+  fs.writeFileSync(path.join(flagDir, `${name}.requested`), JSON.stringify({ sessionId: 'other' }))
+  assert.equal(thresholdHit(input, flagDir), false) // flag from another session
+  fs.writeFileSync(path.join(flagDir, `${name}.requested`), JSON.stringify({ sessionId: 'sess-abc' }))
+  assert.equal(thresholdHit(input, flagDir), true)
+  assert.equal(thresholdHit({ cwd: root }, flagDir), false) // no transcript path: cannot tell
+  fs.writeFileSync(path.join(flagDir, `${name}.waived`), JSON.stringify({ sessionId: 'sess-abc' }))
+  assert.equal(thresholdHit(input, flagDir), false) // user waived the clear: no clear line
+  fs.rmSync(path.join(flagDir, `${name}.waived`))
+  clean()
+  const id = sid()
+  process.env.CLAUDE_HANDOFF_FLAG_DIR = flagDir
+  try {
+    evaluate(ev(id, 'SessionStart'), at(0))
+    const r = evaluate({ ...ev(id, 'Stop'), transcript_path: 'C:/t/sess-abc.jsonl' }, at(1)).reason
+    assert.match(r, /END its final report with exactly the line "Run \/clear\."/)
+    const r2 = evaluate({ ...ev(id, 'Stop'), transcript_path: 'C:/t/another.jsonl' }, at(1, 30)).reason
+    assert.match(r2, /NOT to mention \/clear/)
+  } finally { delete process.env.CLAUDE_HANDOFF_FLAG_DIR }
 })

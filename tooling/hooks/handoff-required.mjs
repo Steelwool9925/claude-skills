@@ -102,12 +102,26 @@ export function assess ({ root, baseline = 0, sections, fsx = realFs, now = new 
   return { ok: problems.length === 0, problems, dir: norm(dir), name, existed: !!newest, row: ledgerRow(name, newest ? 'Updated' : 'Created', now), sections: sections.map(s => s.name) }
 }
 
-export function message (a) {
+/** Did this session cross the ~200k context threshold (the threshold hook leaves a per-session flag file)? */
+export function thresholdHit (input, flagDir = process.env.CLAUDE_HANDOFF_FLAG_DIR || path.join(os.homedir(), '.claude', 'handoff')) {
+  try {
+    if (!input || !input.cwd || !input.transcript_path) return false
+    const sessionId = path.basename(String(input.transcript_path)).replace(/\.jsonl$/i, '')
+    const flag = JSON.parse(fs.readFileSync(path.join(flagDir, `${safeName(input.cwd)}.requested`), 'utf8'))
+    if (!flag || flag.sessionId !== sessionId) return false
+    // The user waived the clear for this session: no clear instruction either.
+    try { if (JSON.parse(fs.readFileSync(path.join(flagDir, `${safeName(input.cwd)}.waived`), 'utf8')).sessionId === sessionId) return false } catch {}
+    return true
+  } catch { return false }
+}
+
+export function message (a, opts = {}) {
   return [
     `HANDOFF REQUIRED. Writing the handoff is non-negotiable: this session cannot finish, and /clear is not allowed, until it is valid. Do it now, before anything else.`,
     `Problems:\n${a.problems.map(p => `- ${p}`).join('\n')}`,
     `WHO WRITES IT: ONLY a Haiku subagent. You, the main session, must not write the handoff or LEDGER.md: a PreToolUse hook denies it. This is the one standing exception to the no-subagent rule (global CLAUDE.md, Handoffs). Dispatch ONE subagent with the Agent tool, model "haiku", even if this session is itself on Haiku. Its prompt must be self-contained (it cannot see this conversation): (a) a brief from you covering task and goal, key decisions and user answers, files touched, exact next steps; (b) the absolute paths below; (c) an instruction to read the existing handoff plus \`git status\` and \`git diff --stat\`, merge them with your brief, and take the ledger time from \`date "+%Y-%m-%d %H:%M:%S %z"\`; (d) steps 1 and 2 below, copied in as ITS task.`,
     `FALLBACK: if the Agent call is denied or errors, or the subagent's result still fails this check, do not write it yourself. Tell the user: "The Haiku subagent could not write the handoff. Switch the model to Haiku (/model haiku) and set handoff.mainWrite to true in ~/.claude/skills/tooling/hooks/hooks.config.json so it may write it directly; then switch back and set it to false." Then wait.`,
+    `CLEAR RULE: you must NOT say "run /clear" or tell the user to clear; that phrase may only come from the subagent's answer. ${opts.threshold ? 'The context threshold was hit, so tell the subagent to END its final report with exactly the line "Run /clear."' : 'The context threshold was not hit, so tell the subagent NOT to mention /clear.'}`,
     `THE SUBAGENT'S TASK (not yours):`,
     `1. ${a.existed ? 'Update and OVERWRITE' : 'Create'} ${a.dir}/${a.name} (project folder only, never ~/.claude/handoff; never a second or dated copy). Headings required for: ${a.sections.join(', ')}. Restate the 30-minute milestone pacing rule in the Pacing section.`,
     `2. Then append this row to ${a.dir}/LEDGER.md (append-only; create it with the header \`| Date/time | File | Action | Summary |\` if missing; fill in the summary):\n${a.row}`
@@ -155,7 +169,7 @@ export function evaluate (input, now = new Date(), fsx = realFs, cfg = loadConfi
       const worked = (st.turns || 0) > 0 || (st.lastEdit || 0) > 0
       if (isClear(input.prompt) && root && worked) {
         const a = assess({ root, baseline: baselineOf(st), sections: cfg.sections, fsx, now })
-        if (!a.ok) return { decision: 'block', reason: `/clear refused: the handoff is not valid yet.\n${a.problems.map(p => `- ${p}`).join('\n')}\nSend any message (e.g. "write the handoff") and Claude will write it; then /clear.` }
+        if (!a.ok) return { decision: 'block', reason: `/clear refused: the handoff is not valid yet.\n${a.problems.map(p => `- ${p}`).join('\n')}\nSend any message (e.g. "write the handoff") and a Haiku subagent will write it.` }
         return null
       }
       writeState(sid, { ...st, startedAt: st.startedAt || t, blocks: 0, turns: (st.turns || 0) + (isClear(input.prompt) ? 0 : 1) })
@@ -175,7 +189,7 @@ export function evaluate (input, now = new Date(), fsx = realFs, cfg = loadConfi
         return { systemMessage: `Handoff still invalid after ${blocks} blocks; no longer blocking this turn (failsafe). Problems: ${a.problems.join('; ')}` }
       }
       writeState(sid, { ...st, startedAt: st.startedAt || t, blocks: blocks + 1 })
-      return stopBlock(message(a) + (st.lastEditSrc ? `
+      return stopBlock(message(a, { threshold: thresholdHit(input) }) + (st.lastEditSrc ? `
 (Last counted work: ${st.lastEditSrc} at ${new Date(st.lastEdit).toISOString()}. The handoff must be written after it.)` : ''))
     }
     default: return null
