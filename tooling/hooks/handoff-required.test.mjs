@@ -4,8 +4,8 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { evaluate, assess, isMutation, projectRoot, message } from './handoff-required.mjs'
-import { loadConfig } from './lib.mjs'
+import { evaluate, assess, isMutation, projectRoot, message, mainWriteViolation } from './handoff-required.mjs'
+import { loadConfig, readState } from './lib.mjs'
 
 process.env.CLAUDE_HOOKS_STATE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'hook-state-req-'))
 delete process.env.CLAUDE_HANDOFF_SKIP
@@ -65,6 +65,9 @@ test('required: Stop blocks until valid, every time, even in a read-only session
   assert.match(first.reason, /non-negotiable/)
   assert.match(first.reason, /Pacing/i)
   assert.match(first.reason, /\| p?[^|]*\.md \| Created \|/)
+  assert.match(first.reason, /Haiku subagent/) // the handoff is a Haiku subagent's job
+  assert.match(first.reason, /model "haiku"/)
+  assert.match(first.reason, /\/model haiku/) // fallback: user switches the model
   assert.equal(evaluate(ev(id, 'Stop'), at(1, 30)).decision, 'block') // still blocked: not "once"
   write('p.md', GOOD, at(2))
   assert.equal(evaluate(ev(id, 'Stop'), at(2, 10)).decision, 'block') // handoff ok, ledger row missing
@@ -159,4 +162,63 @@ test('required: the handoff target is the project folder, found from a subfolder
   const a = assess({ root, baseline: 0, sections: cfg.sections })
   assert.match(message(a), /\.claude\/handoff\//)
   assert.match(message(a), /never ~\/\.claude\/handoff/)
+})
+
+test('required: only a Haiku subagent may write the handoff; the main session is denied', () => {
+  const hf = path.join(dir, 'p.md').split(path.sep).join('/')
+  const pre = (id, extra, agent) => ev(id, 'PreToolUse', { ...extra, ...(agent ? { agent_id: 'a1', agent_type: 'general-purpose' } : {}) })
+  const edit = { tool_name: 'Edit', tool_input: { file_path: hf } }
+  const id = sid()
+  const denied = evaluate(pre(id, edit), at(1))
+  assert.equal(denied.hookSpecificOutput.permissionDecision, 'deny')
+  assert.match(denied.hookSpecificOutput.permissionDecisionReason, /Haiku subagent/)
+  assert.equal(evaluate(pre(id, edit, true), at(1)), null) // a subagent call carries agent_id
+  assert.equal(evaluate(pre(id, { tool_name: 'Write', tool_input: { file_path: hf.replace('p.md', 'LEDGER.md') } }), at(1)).hookSpecificOutput.permissionDecision, 'deny')
+  assert.ok(mainWriteViolation({ tool_name: 'Bash', tool_input: { command: 'echo x >> .claude/handoff/LEDGER.md' } }))
+  assert.equal(mainWriteViolation({ tool_name: 'Bash', tool_input: { command: 'ls -l .claude/handoff && tail -2 .claude/handoff/LEDGER.md' } }), null) // reads are fine
+  assert.equal(mainWriteViolation({ tool_name: 'Bash', tool_input: { command: 'cd "x/.claude/handoff" && ls' } }), null)
+  assert.equal(mainWriteViolation({ tool_name: 'Edit', tool_input: { file_path: path.join(root, 'src.js') } }), null) // other files unaffected
+  assert.equal(evaluate(pre(id, edit), at(1), undefined, { ...cfg, mainWrite: true }), null) // user escape
+})
+
+test('required: describe() keeps whitespace readable (regression: /s+/ ate the letter s)', () => {
+  const id = sid()
+  evaluate(ev(id, 'SessionStart'), at(0))
+  evaluate(ev(id, 'PostToolUse', { tool_name: 'Bash', tool_input: { command: 'cp   src/a.js  dist/a.js' } }), at(1))
+  const r = evaluate(ev(id, 'Stop'), at(2)).reason
+  assert.ok(r.includes('cp src/a.js dist/a.js'))
+})
+
+test('required: Stop stays silent while a subagent runs (no block spam), then validates when it stops', () => {
+  clean()
+  const id = sid()
+  evaluate(ev(id, 'SessionStart'), at(0))
+  evaluate(ev(id, 'SubagentStart', { agent_id: 'h1', agent_type: 'general-purpose' }), at(1))
+  for (let i = 0; i < 5; i++) assert.equal(evaluate(ev(id, 'Stop'), at(1, 5 + i * 5)), null) // five Stops while it runs: silent
+  assert.equal(readState(id).blocks || 0, 0) // and none counted toward the failsafe
+  evaluate(ev(id, 'SubagentStop', { agent_id: 'h1' }), at(2))
+  assert.equal(evaluate(ev(id, 'Stop'), at(2, 5)).decision, 'block') // done but handoff still invalid: block again
+  write('p.md', GOOD, at(3))
+  write('LEDGER.md', '| t | p.md | Created | s |\n', at(3, 5))
+  assert.equal(evaluate(ev(id, 'Stop'), at(3, 10)), null) // valid: finished
+})
+
+test('required: a stuck subagent stops being waited on after agentWaitMs; several agents are tracked separately', () => {
+  clean()
+  const id = sid()
+  evaluate(ev(id, 'SessionStart'), at(0))
+  evaluate(ev(id, 'SubagentStart', { agent_id: 'a' }), at(1))
+  evaluate(ev(id, 'SubagentStart', { agent_id: 'b' }), at(2))
+  evaluate(ev(id, 'SubagentStop', { agent_id: 'a' }), at(3))
+  assert.equal(evaluate(ev(id, 'Stop'), at(3, 5)), null) // b still running
+  assert.equal(evaluate(ev(id, 'Stop'), at(2 + 4, 59)), null) // 4m59s after b started: still waiting
+  assert.equal(evaluate(ev(id, 'Stop'), at(2 + 5, 1)).decision, 'block') // past 5 min: stuck, block resumes
+})
+
+test('required: SessionStart clears stale subagents; no waiting when nothing runs', () => {
+  clean()
+  const id = sid()
+  evaluate(ev(id, 'SubagentStart', { agent_id: 'old' }), at(0))
+  evaluate(ev(id, 'SessionStart'), at(1))
+  assert.equal(evaluate(ev(id, 'Stop'), at(1, 5)).decision, 'block')
 })

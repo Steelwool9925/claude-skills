@@ -3,6 +3,8 @@
   "ceiling": { "tokens": 350000, "nearMargin": 40000 },
   "handoff": {
     "enforce": true,
+    "mainWrite": false,
+    "agentWaitMs": 300000,
     "maxBlocks": 8,
     "sections": [
       { "name": "pacing rule", "pattern": "pacing" },

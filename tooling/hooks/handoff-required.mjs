@@ -1,5 +1,9 @@
 #!/usr/bin/env node
-// handoff-required.mjs — Hook #15. Makes writing the handoff non-negotiable. One script, four events:
+// handoff-required.mjs — Hook #15. Makes writing the handoff non-negotiable. One script, five events:
+//   PreToolUse       : DENIES any write to .claude/handoff/ from the main session; only a Haiku subagent (payload has
+//                      `agent_id`) may write. Escape (user only): handoff.mainWrite true, or CLAUDE_HANDOFF_MAIN_WRITE=1.
+//   SubagentStart/Stop: tracks subagents in flight; Stop stays SILENT while one runs (no block spam), for up to
+//                      handoff.agentWaitMs (5 min), then resumes blocking.
 //   SessionStart     : stamps the session start (the freshness baseline for read-only sessions).
 //   UserPromptSubmit : resets the per-turn block counter; DENIES `/clear` while the handoff is not valid
 //                      (best-effort: a built-in slash command may never reach this hook).
@@ -14,7 +18,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { isMain, runHook, loadConfig, norm, stopBlock, readState, writeState, targetPath, findUp } from './lib.mjs'
+import { isMain, runHook, loadConfig, norm, stopBlock, preDecision, readState, writeState, targetPath, findUp } from './lib.mjs'
 import { ledgerRow } from './handoff-ledger.mjs'
 
 const LEDGER_TOLERANCE_MS = 10000
@@ -41,6 +45,22 @@ export function isMutation (input) {
     return !mentionsHandoff(c) && MUTATING_SHELL.test(stripQuoted(c))
   }
   return false
+}
+
+/**
+ * Only the Haiku subagent writes the handoff. Returns the reason when the MAIN session (no `agent_id` in the
+ * payload; subagent calls carry one) tries to write or mutate anything under .claude/handoff, else null.
+ */
+export function mainWriteViolation (input) {
+  if (!input || input.agent_id) return null
+  const tool = input.tool_name || ''
+  let hit = false
+  if (MUTATING_TOOLS.test(tool)) hit = mentionsHandoff(targetPath(input))
+  else if (SHELL_TOOLS.test(tool)) {
+    const c = (input.tool_input && input.tool_input.command) || ''
+    hit = mentionsHandoff(c) && MUTATING_SHELL.test(stripQuoted(c))
+  }
+  return hit ? 'Only a Haiku subagent may write the handoff or LEDGER.md. Dispatch one with the Agent tool (model "haiku") and a self-contained brief; do not write these files from the main session.' : null
 }
 
 /** The project root: nearest .git ancestor, else cwd. Null for the home dir (never write ~/.claude/handoff). */
@@ -86,6 +106,9 @@ export function message (a) {
   return [
     `HANDOFF REQUIRED. Writing the handoff is non-negotiable: this session cannot finish, and /clear is not allowed, until it is valid. Do it now, before anything else.`,
     `Problems:\n${a.problems.map(p => `- ${p}`).join('\n')}`,
+    `WHO WRITES IT: ONLY a Haiku subagent. You, the main session, must not write the handoff or LEDGER.md: a PreToolUse hook denies it. This is the one standing exception to the no-subagent rule (global CLAUDE.md, Handoffs). Dispatch ONE subagent with the Agent tool, model "haiku", even if this session is itself on Haiku. Its prompt must be self-contained (it cannot see this conversation): (a) a brief from you covering task and goal, key decisions and user answers, files touched, exact next steps; (b) the absolute paths below; (c) an instruction to read the existing handoff plus \`git status\` and \`git diff --stat\`, merge them with your brief, and take the ledger time from \`date "+%Y-%m-%d %H:%M:%S %z"\`; (d) steps 1 and 2 below, copied in as ITS task.`,
+    `FALLBACK: if the Agent call is denied or errors, or the subagent's result still fails this check, do not write it yourself. Tell the user: "The Haiku subagent could not write the handoff. Switch the model to Haiku (/model haiku) and set handoff.mainWrite to true in ~/.claude/skills/tooling/hooks/hooks.config.json so it may write it directly; then switch back and set it to false." Then wait.`,
+    `THE SUBAGENT'S TASK (not yours):`,
     `1. ${a.existed ? 'Update and OVERWRITE' : 'Create'} ${a.dir}/${a.name} (project folder only, never ~/.claude/handoff; never a second or dated copy). Headings required for: ${a.sections.join(', ')}. Restate the 30-minute milestone pacing rule in the Pacing section.`,
     `2. Then append this row to ${a.dir}/LEDGER.md (append-only; create it with the header \`| Date/time | File | Action | Summary |\` if missing; fill in the summary):\n${a.row}`
   ].join('\n')
@@ -95,7 +118,7 @@ export function message (a) {
 export function describe (input) {
   const ti = input.tool_input || {}
   const what = ti.command || ti.file_path || ti.notebook_path || ''
-  return `${input.tool_name}: ${String(what).replace(/s+/g, ' ').slice(0, 120)}`
+  return `${input.tool_name}: ${String(what).replace(/\s+/g, ' ').slice(0, 120)}`
 }
 
 const isClear = prompt => /^\s*(\/clear\b|<command-name>\s*\/clear\s*<\/command-name>)/i.test(String(prompt || ''))
@@ -108,9 +131,22 @@ export function evaluate (input, now = new Date(), fsx = realFs, cfg = loadConfi
   const st = readState(sid)
   const t = now.getTime()
   switch (input.hook_event_name) {
+    case 'PreToolUse': {
+      if (cfg.mainWrite === true || process.env.CLAUDE_HANDOFF_MAIN_WRITE === '1') return null
+      const why = mainWriteViolation(input)
+      return why ? preDecision('deny', why) : null
+    }
     case 'SessionStart':
-      writeState(sid, { ...st, startedAt: t, blocks: 0, turns: 0, lastEdit: 0 })
+      writeState(sid, { ...st, startedAt: t, blocks: 0, turns: 0, lastEdit: 0, agents: {} })
       return null
+    case 'SubagentStart':
+      if (input.agent_id) writeState(sid, { ...st, startedAt: st.startedAt || t, agents: { ...(st.agents || {}), [input.agent_id]: t } })
+      return null
+    case 'SubagentStop': {
+      const { [input.agent_id]: _done, ...rest } = st.agents || {}
+      writeState(sid, { ...st, agents: rest })
+      return null
+    }
     case 'PostToolUse':
       if (isMutation(input)) writeState(sid, { ...st, startedAt: st.startedAt || t, lastEdit: t, lastEditSrc: describe(input) })
       return null
@@ -130,6 +166,10 @@ export function evaluate (input, now = new Date(), fsx = realFs, cfg = loadConfi
       if (!root) return null
       const a = assess({ root, baseline: baselineOf(st), sections: cfg.sections, fsx, now })
       if (a.ok) { if (st.blocks) writeState(sid, { ...st, blocks: 0 }); return null }
+      // A subagent is still running (the handoff writer, usually): stay silent and let it finish. Its completion
+      // wakes the model, the next Stop re-validates. Entries older than agentWaitMs are ignored (stuck/crashed).
+      const waitMs = cfg.agentWaitMs || 300000
+      if (Object.values(st.agents || {}).some(started => t - started < waitMs)) return null
       const blocks = st.blocks || 0
       if (blocks >= (cfg.maxBlocks || 8)) {
         return { systemMessage: `Handoff still invalid after ${blocks} blocks; no longer blocking this turn (failsafe). Problems: ${a.problems.join('; ')}` }
