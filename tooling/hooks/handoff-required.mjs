@@ -132,7 +132,9 @@ export function message (a, opts = {}) {
     `Problems:\n${a.problems.map(p => `- ${p}`).join('\n')}`,
     `WHO WRITES IT: ONLY a Haiku subagent. You, the main session, must not write the handoff or LEDGER.md: a PreToolUse hook denies it. This is the one standing exception to the no-subagent rule (global CLAUDE.md, Handoffs). Dispatch ONE subagent with the Agent tool, model "haiku", even if this session is itself on Haiku. Its prompt must be self-contained (it cannot see this conversation): (a) a brief from you covering task and goal, key decisions and user answers, files touched, exact next steps; (b) the absolute paths below; (c) an instruction to read the existing handoff plus \`git status\` and \`git diff --stat\`, merge them with your brief, and take the ledger time from \`date "+%Y-%m-%d %H:%M:%S %z"\`; (d) steps 1 and 2 below, copied in as ITS task.`,
     `FALLBACK: if the Agent call is denied or errors, or the subagent's result still fails this check, do not write it yourself. Tell the user: "The Haiku subagent could not write the handoff. Switch the model to Haiku (/model haiku) and set handoff.mainWrite to true in ~/.claude/skills/tooling/hooks/hooks.config.json so it may write it directly; then switch back and set it to false." Then wait.`,
-    `CLEAR RULE: you must NOT say "run /clear" or tell the user to clear. ${opts.threshold ? 'The context threshold was hit: this hook itself shows the user the clear line once the handoff is valid, so say nothing about it.' : 'The context threshold was not hit.'} Tell the subagent NOT to mention /clear.`,
+    opts.threshold
+      ? `CLEAR RULE: the context threshold was hit. Tell the subagent to END its final report with exactly the line "Run /clear." When that report arrives and the handoff is valid, relay that line to the user VERBATIM in your own reply (the subagent's report is not shown to the user, yours is). Never say it before the handoff is valid or on your own initiative.`
+      : `CLEAR RULE: you must NOT say "run /clear" or tell the user to clear. The context threshold was not hit. Tell the subagent NOT to mention /clear.`,
     `THE SUBAGENT'S TASK (not yours):`,
     `1. ${a.existed ? 'Update and OVERWRITE' : 'Create'} ${a.dir}/${a.name} (project folder only, never ~/.claude/handoff; never a second or dated copy). Headings required for: ${a.sections.join(', ')}. Restate the 30-minute milestone pacing rule in the Pacing section.`,
     `2. Then append this row to ${a.dir}/LEDGER.md (append-only; create it with the header \`| Date/time | File | Action | Summary |\` if missing; fill in the summary):\n${a.row}`
@@ -191,12 +193,8 @@ export function evaluate (input, now = new Date(), fsx = realFs, cfg = loadConfi
       if (!root) return null
       const a = assess({ root, baseline: baselineOf(st), sections: cfg.sections, fsx, now })
       if (a.ok) {
-        // Context threshold hit and the handoff is now valid: the HOOK tells the user to clear, once (the subagent's
-        // report is not reliably shown to the user, and the model must stay silent about it).
-        if (!st.clearShown && thresholdHit(input)) {
-          writeState(sid, { ...st, blocks: 0, clearShown: true })
-          return { systemMessage: 'Context threshold reached and the handoff is written. Run /clear to continue; your next message resumes from the handoff.' }
-        }
+        // The clear line is NOT printed here: at the threshold the subagent ends its report with "Run /clear." and the
+        // main session relays it (see message()). Claude Code does not reliably display a Stop systemMessage.
         if (st.blocks) writeState(sid, { ...st, blocks: 0 })
         return null
       }

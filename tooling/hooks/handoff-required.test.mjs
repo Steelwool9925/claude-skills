@@ -223,16 +223,18 @@ test('required: SessionStart clears stale subagents; no waiting when nothing run
   assert.equal(evaluate(ev(id, 'Stop'), at(1, 5)).decision, 'block')
 })
 
-test('required: the model never says "run /clear"; the hook prints it at the threshold', () => {
+test('required: "run /clear" only at the threshold: the subagent ends with it and the model relays it verbatim', () => {
   const a = { problems: ['x'], dir: '/d', name: 'p.md', existed: true, row: '| r |', sections: ['s'] }
   const plain = message(a)
   assert.match(plain, /CLEAR RULE: you must NOT say "run \/clear"/)
   assert.match(plain, /NOT to mention \/clear/)
   assert.match(plain, /threshold was not hit/)
+  assert.doesNotMatch(plain, /END its final report/)
   const hit = message(a, { threshold: true })
-  assert.match(hit, /this hook itself shows the user the clear line/)
-  assert.match(hit, /NOT to mention \/clear/)
-  assert.doesNotMatch(hit, /END its final report/)
+  assert.match(hit, /END its final report with exactly the line "Run \/clear\."/)
+  assert.match(hit, /relay that line to the user VERBATIM/)
+  assert.match(hit, /Never say it before the handoff is valid/)
+  assert.doesNotMatch(hit, /NOT to mention \/clear/)
   // the refusal text no longer tells anyone to /clear
   clean()
   const id = sid()
@@ -243,7 +245,7 @@ test('required: the model never says "run /clear"; the hook prints it at the thr
   assert.match(refused.reason, /Haiku subagent/)
 })
 
-test('required: thresholdHit reads the per-session flag; Stop message follows it', () => {
+test('required: thresholdHit reads the per-session flag; the block message follows it', () => {
   const flagDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hook-flag-'))
   const input = { cwd: root, transcript_path: 'C:/t/sess-abc.jsonl' }
   assert.equal(thresholdHit(input, flagDir), false) // no flag file
@@ -262,15 +264,11 @@ test('required: thresholdHit reads the per-session flag; Stop message follows it
   try {
     const stop = (ts, tp) => evaluate({ ...ev(id, 'Stop'), transcript_path: tp }, at(ts))
     evaluate(ev(id, 'SessionStart'), at(0))
-    assert.doesNotMatch(stop(1, 'C:/t/sess-abc.jsonl').reason, /END its final report/) // invalid: still a block, no clear talk
+    assert.match(stop(1, 'C:/t/sess-abc.jsonl').reason, /END its final report with exactly the line "Run \/clear\."/) // threshold session
+    assert.match(stop(1, 'C:/t/another.jsonl').reason, /NOT to mention \/clear/) // other session: no clear talk
     write('p.md', GOOD, at(2))
     write('LEDGER.md', '| t | p.md | Created | s |\n', at(2, 5))
-    const shown = stop(2, 'C:/t/sess-abc.jsonl') // valid + threshold hit: the HOOK shows the clear line to the user
-    assert.match(shown.systemMessage, /Run \/clear/)
-    assert.equal(stop(2, 'C:/t/sess-abc.jsonl'), null) // only once
-    const id2 = sid()
-    evaluate(ev(id2, 'SessionStart'), at(0))
-    assert.equal(evaluate({ ...ev(id2, 'Stop'), transcript_path: 'C:/t/another.jsonl' }, at(2, 10)), null) // different session: silent
+    assert.equal(stop(2, 'C:/t/sess-abc.jsonl'), null) // valid: the hook itself prints nothing (the model relays the subagent's line)
   } finally { delete process.env.CLAUDE_HANDOFF_FLAG_DIR }
 })
 
