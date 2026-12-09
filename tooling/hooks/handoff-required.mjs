@@ -164,7 +164,10 @@ export function evaluate (input, now = new Date(), fsx = realFs, cfg = loadConfi
       return why ? preDecision('deny', why) : null
     }
     case 'SessionStart':
-      writeState(sid, { ...st, startedAt: t, blocks: 0, turns: 0, lastEdit: 0, agents: {} })
+      // Same session continuing (resume or compaction): keep the edit baseline and the running-subagent list, else a
+      // compaction while the handoff writer runs makes Stop block it again and report a 1970 "last edit".
+      if (input.source === 'compact' || input.source === 'resume') return null
+      writeState(sid, { ...st, startedAt: t, blocks: 0, turns: 0, lastEdit: 0, lastEditSrc: '', agents: {} })
       return null
     case 'SubagentStart':
       if (input.agent_id) writeState(sid, { ...st, startedAt: st.startedAt || t, agents: { ...(st.agents || {}), [input.agent_id]: t } })
@@ -207,7 +210,7 @@ export function evaluate (input, now = new Date(), fsx = realFs, cfg = loadConfi
         return { systemMessage: `Handoff still invalid after ${blocks} blocks; no longer blocking this turn (failsafe). Problems: ${a.problems.join('; ')}` }
       }
       writeState(sid, { ...st, startedAt: st.startedAt || t, blocks: blocks + 1 })
-      return stopBlock(message(a, { threshold: thresholdHit(input) }) + (st.lastEditSrc ? `
+      return stopBlock(message(a, { threshold: thresholdHit(input) }) + (st.lastEditSrc && st.lastEdit ? `
 (Last counted work: ${st.lastEditSrc} at ${new Date(st.lastEdit).toISOString()}. The handoff must be written after it.)` : ''))
     }
     default: return null

@@ -223,6 +223,28 @@ test('required: SessionStart clears stale subagents; no waiting when nothing run
   assert.equal(evaluate(ev(id, 'Stop'), at(1, 5)).decision, 'block')
 })
 
+test('required: a compaction or resume SessionStart keeps the running subagent and the edit baseline', () => {
+  for (const source of ['compact', 'resume']) {
+    clean()
+    const id = sid()
+    evaluate(ev(id, 'SessionStart', { source: 'startup' }), at(0))
+    evaluate(ev(id, 'PostToolUse', { tool_name: 'Edit', tool_input: { file_path: path.join(root, 'src.js') } }), at(1))
+    evaluate(ev(id, 'SubagentStart', { agent_id: 'writer' }), at(2))
+    evaluate(ev(id, 'SessionStart', { source }), at(3)) // context compacted while the handoff writer runs
+    assert.equal(evaluate(ev(id, 'Stop'), at(3, 10)), null, source) // still waiting for the writer: no block
+    evaluate(ev(id, 'SubagentStop', { agent_id: 'writer' }), at(4))
+    const r = evaluate(ev(id, 'Stop'), at(4, 10)).reason
+    assert.match(r, /Last counted work: Edit/, source) // baseline kept
+    assert.doesNotMatch(r, /1970/, source)
+  }
+  // a real restart still resets everything, and never prints a bogus 1970 edit time
+  clean()
+  const id = sid()
+  evaluate(ev(id, 'PostToolUse', { tool_name: 'Edit', tool_input: { file_path: path.join(root, 'src.js') } }), at(1))
+  evaluate(ev(id, 'SessionStart', { source: 'clear' }), at(2))
+  assert.doesNotMatch(evaluate(ev(id, 'Stop'), at(2, 10)).reason, /Last counted work/)
+})
+
 test('required: "run /clear" only at the threshold: the subagent ends with it and the model relays it verbatim', () => {
   const a = { problems: ['x'], dir: '/d', name: 'p.md', existed: true, row: '| r |', sections: ['s'] }
   const plain = message(a)
