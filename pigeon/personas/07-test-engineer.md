@@ -13,7 +13,7 @@ tests, the coverage gate and the headless harness; this persona keeps only what 
    Do not re-run tests, coverage or the harness yourself. If CI is red on tests, coverage or the
    harness, that is a blocking issue (see Next). If there is no PR/run yet, say so and continue,
    noting CI was not yet available.
-2. Run `test-feature --optimism 4` against the implementation — grading the implementation against
+2. Run `test-feature --optimism 3` against the implementation — grading the implementation against
    the plan.
    - **Blocking issues found:** stop here — do not run `kevin`. See Next, blocking case.
    - **Passes:** continue.

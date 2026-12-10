@@ -1,6 +1,6 @@
 # test-feature — end-to-end trace reference
 
-Read by `test-feature/SKILL.md` §2b at optimism 1+ (execution depth scales with the level). Section references are to `test-feature/SKILL.md`.
+Read by `test-feature/SKILL.md` §2b at every level (execution depth scales with the level). Section references are to `test-feature/SKILL.md`.
 
 ## 2b — End-to-end trace (systematic debugging)
 
@@ -32,10 +32,9 @@ Scale with `--optimism`:
 
 | Level | Trace |
 |---|---|
-| 1–2 | Static walk of the path through the diff and map; no execution. Label findings as estimates (§3). |
-| 3 | Run the primary happy path end to end, plus one failure input per layer boundary. |
-| 4 | Every path the plan names: happy, validation failure, dependency failure, boundary values, concurrent or repeated calls. |
-| 5 | Level 4, plus hostile input at the entry point and partial failure mid-path (persistence written, response lost). |
+| 1 | Static walk of the path through the diff and map; no execution. Label findings as estimates (§3). |
+| 2 | Run the primary happy path end to end, plus one failure input per layer boundary. |
+| 3 | Every path the plan names: happy, validation failure, dependency failure, boundary values, concurrent or repeated calls; plus hostile input at the entry point and partial failure mid-path (persistence written, response lost). |
 
 Cross-repo features: trace across the seam — request leaves repo A, is received and parsed by repo
 B, and the response is consumed back in A. A path that breaks only at the seam is a contract
