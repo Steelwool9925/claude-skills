@@ -229,7 +229,7 @@ itself. This is a hard rule, not a per-skill default; a skill's own text may sti
 dispatch step from before this rule existed, and where it does, this rule overrides it.
 
 **Self-enforcement is real enforcement, and it is the only kind available here.** Every ceiling in
-this pipeline (`execute-plan`'s 350k/milestone, `kevin`'s domain-count floor) is checked by the
+this pipeline (`execute-plan`'s task-count cap and 350k estimate, `kevin`'s domain-count floor) is checked by the
 **session's own control flow** — before each task, against a **running total of actual reported
 spend**, never against a pre-run projection restated as if it were still current. This is not a
 weaker guarantee than an external enforcement mechanism, provided the check reads **measured**
@@ -249,16 +249,16 @@ specific use, and only if the harness's own permission mode or tool-allowlist ac
 `Agent`/`Workflow` call through — never a standing "work autonomously" instruction treated as
 pre-authorization, and never a pathway a skill builds toward or falls back to on its own.
 
-**The `/haiku-split` dynamic-mode exception (narrow, user-approved).** `/haiku-split execute-plan`,
-`/haiku-split plan-feature`, `/haiku-split kevin` and `/haiku-split map-codebase` may launch Haiku
+**The `/haiku-split` dynamic-mode exception (narrow, user-approved).** `/haiku-split plan-feature`,
+`/haiku-split kevin` and `/haiku-split map-codebase` may launch Haiku
 segments (`claude-haiku-4-5-20251001`), and only for the delegation points those skills' own
-`## Haiku delegation (via /haiku-split)` sections name: micro-task code implementation for
-`execute-plan`; ADO fetch, map dossier and roadmap upsert for `plan-feature`; browser driving of
+`## Haiku delegation (via /haiku-split)` sections name: ADO fetch, map dossier and roadmap upsert for
+`plan-feature`; browser driving of
 briefed flows for `kevin`; domain map drafts and doc digests for `map-codebase` (never publishing
-or `--verify`). Every launch (each milestone batch, each correction round, each plan-feature
+or `--verify`). Every launch (each plan-feature
 batch, each kevin or map-codebase batch) needs the user's own confirmation, and a resume is a new
 run. The main session still does all design, scoring, grading, verification, ledger, git and `cleanup-crew` work,
-and a failed piece is fixed by the main session, never escalated. Plain `/execute-plan`,
+and a failed piece is fixed by the main session, never escalated. `/execute-plan` never delegates; plain
 `/plan-feature`, `/kevin` and `/map-codebase`, `test-feature` and `code-review` stay no-subagent;
 `test-feature` and `kevin` run in the main session during the `--roadmap` loop.
 

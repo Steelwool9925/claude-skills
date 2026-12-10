@@ -1,6 +1,6 @@
 ---
 name: execute-plan
-description: Execute an approved FEATURE_PLAN milestone by milestone in-session under a 350k token ceiling with user-test pauses, then cleanup-crew; --roadmap works Active roadmap items. Use for /execute-plan.
+description: Execute an approved FEATURE_PLAN milestone by milestone in-session with a task-count guard and user-test pauses, then cleanup-crew; --roadmap works Active roadmap items. Use for /execute-plan.
 argument-hint: '[--roadmap] [--optimism <1-5>]'
 disable-model-invocation: false
 allowed-tools: Bash, Read, Write, Edit, Glob, Grep, Skill, AskUserQuestion
@@ -9,15 +9,11 @@ allowed-tools: Bash, Read, Write, Edit, Glob, Grep, Skill, AskUserQuestion
 # execute-plan
 
 **Never spawn a subagent — not via `Agent`, not via `Workflow`, not via any other dispatch
-surface — except Haiku segments launched through `/haiku-split` under the `## Haiku delegation
-(via /haiku-split)` section below, after the user's per-launch confirmation.** Plain
-`/execute-plan` never delegates. You are always the sole verifier: every verification pass and
-every ledger line is written by you, in this session, yourself; unless that section is in force,
-you are also the sole implementer. The plan is
-the source of truth. Artifact paths and cost discipline come from
-`~/.claude/skills/_shared/pipeline-contract.md`. The complexity rubric used in §2 comes from
-`~/.claude/skills/_shared/complexity-scoring.md`, repurposed here as a verification-rigor and
-session-model signal, never as a dispatch tier — there is no tier to dispatch to.
+surface.** You are the sole implementer and the sole verifier: every verification pass and every
+ledger line is written by you, in this session. The plan is the source of truth. Artifact paths
+and cost discipline come from `~/.claude/skills/_shared/pipeline-contract.md`. The plan's
+`**Complexity:**` line (rubric in `~/.claude/skills/_shared/complexity-scoring.md`) only gates the
+session model, in §2 — there is no tier to dispatch to.
 
 ## 0 — Gate
 
@@ -28,7 +24,7 @@ session-model signal, never as a dispatch tier — there is no tier to dispatch 
 - **Locate the plan:** an explicit argument, else the newest `.claude/plans/FEATURE_PLAN_*.md`
   (check the container as well as the current repo), else ask. Read it **once** and extract the
   selected tier, its File Impact Manifest, its milestones, the test cases, the contingency
-  section, and — if present — its `## Design Direction`. Its absence means the plan was judged
+  section, its `**Complexity:**` line, and — if present — its `## Design Direction`. Its absence means the plan was judged
   non-UI at planning time; don't invent one.
 - **Determine the repo set** from the plan's `**Repos:**` line and the manifest's Repo column.
   One repo → everything below behaves as it always has. Several → see *Cross-repo execution*.
@@ -37,103 +33,67 @@ session-model signal, never as a dispatch tier — there is no tier to dispatch 
 
 ## 1 — Budget guard
 
-**The ceiling is 350k output tokens per milestone**, all of it yours — there is no dispatch spend
-to separate out, since nothing is ever dispatched. Track it yourself; the harness has no separate
-budget-accounting surface for a single session's own generation.
+Two guards per milestone. The **task-count cap is primary**; the token figure is a rough brake.
 
-Before starting, print the milestone's projected cost by summing the plan's per-task token bands
-(S ~5–15k, M ~15–40k, L ~40–100k, XL >100k). Show it to the user alongside the ceiling.
+- **Task-count cap.** The plan projects the milestone's tasks (its manifest groups). Count is
+  measurable, spend is not: when the tasks logged this milestone pass **1.5× that projection**,
+  hard-stop, say what drove the overrun, and ask whether to continue.
+- **350k token estimate (runaway brake).** `tokens=<n>` on each `STAT` line is your own estimate —
+  the harness meters nothing for a single session — and output tokens are the smaller part of the
+  bill: the plan, maps, diffs and re-read files (input) usually cost more. So 350k is a brake
+  against a runaway loop, not a budget. Before starting, print the milestone's projected cost from
+  the plan's per-task bands (S ~5–15k, M ~15–40k, L ~40–100k, XL >100k) next to it.
 
-While running, check the remaining budget before each task — computed from **actual tokens spent
-so far**, not the original projection. Sum the `tokens=<n>` field off every `STAT` line already
-written to the ledger this milestone (§5 requires each task to log its own real count) and
-subtract that running total from the 350k ceiling. Do not re-read the ledger to sum it:
+Check both before each task. Don't re-read the ledger to sum it:
 
 ```bash
 node ~/.claude/skills/tooling/cli.mjs ledger.rollupFile '["<ledger path>"]'
 ```
 
 returns `{tasks, tokens, remaining, nearCeiling, perRepo, correctionRound, approved, ...}` over the
-whole ledger, so note the `tokens` value when a milestone begins and subtract it to get that
-milestone's spend; `nearCeiling: true` is the hard-stop-and-ask trigger below. The projection in this section is a
-before-the-fact heads-up for the user, useful for exactly one thing: comparing against the
-ledger's actual total at the end (§5 already asks for this). It is never the number a live
-go/no-go decision is made against, because a milestone running hotter than planned must be caught
-while it is happening, not discovered afterward in the rollup. When actual-so-far falls within one
-task's estimate of the ceiling, **hard-stop and ask** whether to continue. Never silently exceed
-the ceiling, and never let a stale projection wave through a task that measured spend would have
-stopped.
-
-The figure is revisable — the user can raise it for a given run — but it is never quietly
-ignored. This exists because a runaway execution loop can consume a week's allowance in a single
-milestone.
-
-**Output tokens are not the whole bill.** This ceiling counts generation, which is the priciest
-per token but rarely the largest share of a milestone's spend — that is input: the plan, the maps,
-the diffs and the files, re-read as each task is worked. A milestone can sit well under 350k output
-and still be the most expensive thing the pipeline does all week. So treat the ceiling as one of
-two guards, and watch task **count** as the second — if a milestone's task count climbs past what
-the plan projected, say so at the same checkpoint, even when output tokens look fine.
+whole ledger. Note `tasks` and `tokens` when a milestone begins and subtract them for that
+milestone's totals; `nearCeiling: true` (within one task's estimate of 350k) is the token stop
+trigger. Never silently pass either guard. The user can raise a figure for a run, but it is never
+quietly ignored.
 
 ## 2 — Decompose
 
-Break the current milestone into the **smallest possible single-step atomic tasks** — "create
-interface X", "implement method Y", "update unit test Z". For each, write a self-contained brief:
-goal, files, interfaces produced by earlier tasks, acceptance criteria, and the plan's global
-constraints. If the plan carries a `## Design Direction` and the task touches a UI file, include
-it verbatim in the brief's global constraints — this is what keeps every UI task visually
-consistent without re-deriving style choices per task.
-
-Every brief that adds or changes logic also carries a **test obligation**: the existing test file
-to extend (or "none found"), the branches the change introduces, and the plan test cases it
-satisfies. Tasks that touch only trivial code (§3b) state "no test". Do not decompose "write
-tests" as its own task — tests belong to the task whose branches they cover, so §3b can merge them.
-
-Score each task against its own brief using the task-level rubric in
-`~/.claude/skills/_shared/complexity-scoring.md`. There is no tier to dispatch to — you implement
-every task yourself, regardless of score. Look up what the score means deterministically:
+**Advisor gate, once at milestone start.** Read the plan's `**Complexity:**` line. At 8 or more,
+call `advisor` before the milestone's first task. If `advisor` is not enabled, look up the
+required tier —
 
 ```bash
-node ~/.claude/skills/tooling/cli.mjs complexity-scoring.modelForGate '["taskLevel", <score>]'
+node ~/.claude/skills/tooling/cli.mjs complexity-scoring.modelForGate '["featureLevel", <score>]'
 ```
 
-Returns `{"guidance": "<text>"}` — never a model, since nothing is ever dispatched. The score still
-does two things:
+— and if the session is below it, tell the user the score and ask whether to switch (`/model`)
+before starting; proceeding anyway is their explicit call. Below 8, no gate.
 
-- **Sets verification rigor** (§3): a higher score gets a slower, more skeptical read of its own
-  diff before you move on, the same way a large diff always does regardless of score.
-- **Flags a session-model gap.** A task scoring 8-10 is exactly the kind of task the pipeline used
-  to reserve for the controller alone (never a capped subagent) — if the session is not currently
-  running at Opus tier, tell the user the score and ask whether to switch before implementing it,
-  the same gate `plan-feature` applies at design time. Proceeding anyway on a lower tier is the
-  user's call to make explicitly, not yours to default into.
+**One task per File Impact Manifest group** — the rows that change together (a service and its
+interface, a component and its styles), ordered by dependency, each naming its repo in a
+cross-repo plan. There are no separate written briefs: the manifest rows, the milestone's test
+cases and the plan's global constraints are the brief. If the plan carries a `## Design Direction`
+and the task touches a UI file, apply it verbatim.
 
-Record the score on the task's ledger line (`score=<n>`, see §5) so a resumed run can see why a
-task got the scrutiny it did without re-deriving the call.
+A task that adds or changes logic carries a **test obligation**: the existing test file to extend
+(or "none found"), the branches the change introduces, and the plan test cases it satisfies. Tasks
+that touch only trivial code (§3b) need no test. Never make "write tests" its own task — tests
+belong to the task whose branches they cover, so §3b can merge them.
 
 ## 3 — Verification
 
-After every task, verify the diff yourself against:
+After every task:
 
-1. the atomic task brief, and
-2. the plan's global constraints and test cases.
+1. **Run the affected tests and the §4 regression check.** Evidence first; on a failure, fix and
+   re-run.
+2. **Check the diff against four lines:** it delivers the milestone goal for this manifest group;
+   it touches only manifest files; it honours the plan's constraints, test cases and the
+   architecture map; and, for a UI diff, it matches the plan's Design Direction.
+3. **A diff over ~150 lines gets a slow line-by-line read** before you move on, looking for ways it
+   satisfies the plan's letter while missing its intent.
 
-Check adherence to the architecture map, syntax correctness, logical errors, and alignment with
-the atomic task goal — and, for a UI diff, adherence to the plan's Design Direction (style,
-palette, typography, component patterns).
-
-**Verify with a fresh, skeptical read — don't rubber-stamp your own implementation.** Re-read the
-diff as if someone else wrote it: re-derive what it should do from the brief before checking what
-it actually does, rather than confirming the intent you already had in mind while writing it. A
-large diff, or a task scored 8-10 in §2, earns a slower, line-by-line pass; a small diff on a
-low-scored task can be verified more quickly, but never skipped.
-
-**The lever here is thoroughness, not a second opinion.** There is no verifier subagent to catch
-what you missed, so the read has to be genuinely adversarial toward your own work — actively
-looking for the ways the diff could satisfy the brief's letter while missing its intent, not just
-confirming it compiles.
-
-If errors are found, fix them yourself and re-verify before moving on.
+There is no second reviewer. Tests and regression runs are what actually catch defects — a re-read
+of your own diff catches little. Fix what you find and re-verify before moving on.
 
 ## 3b — Test economy
 
@@ -205,7 +165,7 @@ it.
 file. Append one line per task, after it is implemented and verified:
 
 ```
-STAT | task=<N> | score=<1-10> | repo=<name> | round=<k> | status=<DONE|DONE_WITH_CONCERNS|BLOCKED|NEEDS_CONTEXT|PASS|FAIL> | tokens=<n>
+STAT | task=<N> | repo=<name> | round=<k> | status=<DONE|DONE_WITH_CONCERNS|BLOCKED|NEEDS_CONTEXT|PASS|FAIL> | tokens=<n>
 ```
 
 On a milestone's hard-stop approval (§6), append one more line:
@@ -228,9 +188,6 @@ CLEANUP | milestone=<N> | commit=<hash> | push=<ok|failed|skipped>
 
 `plan-pruning` and the ledger rollup match only `STAT`, `APPROVED` and `CORRECTIONS` lines, so this
 line is safe alongside them.
-
-`score=` is the task's complexity-scoring result from §2 — keep it even after a later round fixes
-the task, so a resumed run can see how much scrutiny it got without re-deriving the call.
 
 `repo=` is always present — single-repo runs repeat one value. Without it a resumed run cannot
 tell which repository a task belonged to, and a cross-repo ledger becomes unreadable after
@@ -260,32 +217,20 @@ the 350k ceiling per milestone, not per repo.
 Isolate the workspace with a **branch, in place** — never a worktree. For a cross-repo plan this
 means one branch per affected repo, each checked out in that repo's own directory, per §5b.
 
-**Step 0 — detect existing isolation.** If the current branch is not the repo's base branch
-(neither `main-windows` nor `main`), the workspace is already isolated — skip branch creation and
-build on the branch you're on.
+**Step 0 — ask the base branch, once per run.** One `AskUserQuestion` ("Which branch is the base?"),
+applied to every repo in a cross-repo plan. **Hard pause.** If the current branch differs from the
+answer, the workspace is already isolated — skip branch creation and build on the branch you're on.
 
-**Step 1 — resolve the base branch.** `main-windows` if it exists, else `main`:
-
-```bash
-if git show-ref --verify --quiet refs/heads/main-windows || \
-   git show-ref --verify --quiet refs/remotes/origin/main-windows; then
-  BASE_BRANCH=main-windows
-else
-  BASE_BRANCH=main
-fi
-```
-
-**Step 2 — branch off it.**
+**Step 1 — branch off it.**
 
 ```bash
-git checkout "$BASE_BRANCH"
+git checkout "<base>"
 git pull
 git checkout -b "feature/<Name>"
 ```
 
 `<Name>` is the plan's own name derivation (`~/.claude/skills/_shared/pipeline-contract.md`). If
-`git checkout "$BASE_BRANCH"` would discard uncommitted work, stop and ask rather than switching
-over it.
+`git checkout "<base>"` would discard uncommitted work, stop and ask rather than switching over it.
 
 If the target is not a git repo at all, say so and build in place — there is nothing to branch.
 
@@ -302,13 +247,13 @@ the milestone's `APPROVED | milestone=<N> | by=user` line to the ledger (§5), t
 ## 6b — Cleanup after each approved milestone
 
 Only after the `APPROVED` line is written — never on feedback, never before the user types
-'Approve'. Invoke `cleanup-crew` through the `Skill` tool, in this session, never a subagent and
-never delegated to Haiku. Tell it the milestone number, whether this is the first milestone on the
+'Approve'. Invoke `cleanup-crew` through the `Skill` tool, in this session, never a subagent.
+Tell it the milestone number, whether this is the first milestone on the
 branch, and whether the plan has finished. It runs in its *Mid-feature mode*:
 
-- **First milestone** — the full run (stash, base branch, branch name, restore, docs, reviewed
-  commit, push), with one extra hard pause: stay on the `feature/<Name>` branch §6 already created
-  (recommended) or stash and re-branch off base.
+- **First milestone** — cleanup-crew stays on the `feature/<Name>` branch §6 already created (no
+  stash, no re-branch, no question): drift preflight, docs refresh, summary, reviewed commit and
+  push.
 - **Later milestones** — same branch only: drift preflight, docs refresh, summary, reviewed commit
   and push. No branch work.
 - **Plan pruning and handoff removal** (cleanup steps 8 and 9) are deferred: step 8 runs once the
@@ -335,44 +280,17 @@ until both come back clean (5 correction rounds max, hard pause between items). 
 `execute-plan/roadmap.md` (next to this file) now and follow it in full.** Per-milestone hard stops
 and §6b cleanup are unchanged inside it.
 
-## Haiku delegation (via /haiku-split)
-
-Applies **only** when launched as `/haiku-split execute-plan [--args "..."]`; plain `/execute-plan`
-ignores it. Then read `execute-plan/haiku.md` (next to this file) before §2 and follow it: Haiku only
-writes code for micro-tasks; everything else, including tests, verification, the ledger, git and
-§6b cleanup, stays with you.
-
 ## Red flags — STOP
 
 | About to… | Reality |
 |---|---|
-| Spawn a subagent for any part of this — a task, a verifier, a ledger update | Forbidden, unconditionally, except Haiku micro-task implementation launched through `/haiku-split` after the user's confirmation. Verification and the ledger are never delegated. |
-| Launch a Haiku batch for the next milestone, or a correction round, on the previous confirmation | Every batch is a new run with its own confirmation. |
-| Mark a Haiku micro-task done because its progress line says `DONE` | Read its diff yourself (§3). The line is a claim. |
-| Skip the fresh, skeptical re-read in §3 because you just wrote the diff | That's exactly the diff most likely to get a rubber-stamp. Re-derive intent from the brief before checking the code. |
-| Treat a task scored 8-10 as routine because you implemented it yourself | Tell the user the score; ask whether the session should be running Opus tier before continuing. |
-| Add a new test file or test method without checking for an existing one to extend | §3b step 1. Extend or parameterize first; new tests are the last resort. |
-| Keep a test because "more coverage can't hurt" | A test that adds no line or branch coverage and covers no plan case is deleted or merged. |
-| Write a test that only verifies a mock call, restates the code, or asserts nothing | Rejected under §3b. Assert observable behaviour. |
-| Write tests for getters, DTOs, DI wiring or generated code | Trivial targets get no test. |
-| Skip the milestone sweep because every task's tests already looked minimal | Overlap only shows across tasks. Run it before the hard stop. |
-| Drop a plan-mandated test to hit the minimum | Merge it, never drop it if it covers a unique branch or acceptance criterion. |
-| Silently pass the 350k ceiling | Hard-stop and ask. The ceiling is the point. |
-| Declare "done" without running the plan's verification | Run it. Evidence first. |
-| Skip verification because "this task is trivial" | Trivial tasks break integration. Verify every one. |
-| Work a task without naming its repo and branch | It will edit the wrong repository. Always state both. |
+| Spawn a subagent for any part of this — a task, a verifier, a ledger update | Forbidden, unconditionally. Verification and the ledger are never delegated. |
+| Silently pass the task-count cap or the 350k estimate | Hard-stop and ask (§1). |
+| Skip verification because a task is trivial or you just wrote it | Run the tests and the four-line check every time (§3). |
+| Add a test without checking for an existing one to extend, or keep one that adds no coverage | §3b: extend or parameterize first; a test that adds no line or branch coverage is merged or deleted. |
+| Drop a plan-mandated test to hit the minimum | Merge it, never drop one that covers a unique branch or acceptance criterion. |
 | Call a cross-repo milestone done after verifying each repo alone | Each repo passing is not the repos agreeing. Check the contract. |
-| Treat contract regeneration as tidy-up after the "real" work | It is the change. Implement and verify it as a task, same as any other. |
-| Verify a UI diff without checking it against the plan's Design Direction | Style drift compounds silently across milestones — check it every time the plan carries one, not just once. |
-| Mark a roadmap item Done because the build finished | Done means test-feature *and* kevin both came back clean. Check both. |
-| Run milestones unattended because "it's roadmap mode" | The per-milestone hard stop in §6 is unchanged in roadmap mode. |
-| Auto-advance to the next roadmap item without asking | §8 step 5 is a hard pause. Ask before starting the next item. |
-| Keep looping corrections past the round ceiling | 5 rounds, then stop and ask. Never loop past it unasked. |
-| Execute a `Future` roadmap row | Skip it — plan-feature's Design checkpoint means it isn't meant to be built yet. |
-| Skip cleanup-crew after an approved milestone | §6b is part of the milestone. Run it after the `APPROVED` line, every time. |
-| Run cleanup-crew before the user types 'Approve', or on feedback | Only an approval triggers it. Feedback means corrections, not a commit. |
-| Run cleanup-crew's plan pruning or handoff removal mid-run | Steps 8 and 9 are deferred (§6b); the plan, ledger and handoff are live recovery state. |
-| Delegate cleanup-crew to Haiku or any subagent | It stays in the main session, including under `/haiku-split`. |
+| Run cleanup-crew before the user types 'Approve', or run its plan pruning or handoff steps mid-run | Only an approval triggers cleanup; steps 8 and 9 are deferred (§6b). |
 | Start the next milestone after a failed or declined commit or push | Stop and let the user decide first. |
 
 ## Next step

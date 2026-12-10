@@ -20,7 +20,7 @@ context-barrier rules encoded in `workflow.js.tmpl` and the hard-rules block. Th
 edits the target skill. In **static mode** (§1-§9) it also never reads project source code.
 
 **Two modes.** A target whose `SKILL.md` contains a `## Haiku delegation (via /haiku-split)`
-section runs in **dynamic mode** (§10). Today that is `execute-plan`, `plan-feature`, `kevin` and `map-codebase`. Dynamic
+section runs in **dynamic mode** (§10). Today that is `plan-feature`, `kevin` and `map-codebase`. Dynamic
 mode is the only mode in which the main session works the target's own steps and reads project
 source; Haiku receives only the delegation points that section names. Every other target runs in
 static mode, unchanged. A target without that section never runs in dynamic mode.
@@ -29,7 +29,7 @@ Usage:
   `/haiku-split <skill-name | path> [--limit <tokens>] [--task-size <tokens>] [--max-segments <n>] [--args "<args for the target skill>"]`
 
 `--args` is passed to the target verbatim, so a target flag keeps its dashes:
-`/haiku-split execute-plan --args "--roadmap"`, `/haiku-split plan-feature --args "--ado 1234"`.
+`/haiku-split plan-feature --args "--ado 1234"`, `/haiku-split kevin --args "--plan <path>"`.
 
 Defaults: `--limit 100000`, `--task-size 20000`, `--max-segments 10`.
 Haiku model ID is exactly `claude-haiku-4-5-20251001`. It is set explicitly on every `agent()` call:
@@ -149,9 +149,6 @@ Haiku never sees the target skill, never invokes a skill, never verifies its own
 runs state-changing git. A piece that cannot be written as a mechanical brief with a mechanical
 done-check stays with the main session.
 
-This includes the target's own skill invocations: `execute-plan`'s per-milestone `cleanup-crew`
-run (its §6b) is a main-session Skill call, never a Haiku segment.
-
 At each delegation point:
 
 1. **Brief.** Write each Haiku piece as a task block from `templates/TASKS.md` (code-task fields
@@ -193,20 +190,18 @@ target defines. The main session adds it to the target's ledger or budget the wa
 carries to another run, a resume, or another skill, and every segment it launches must obey the
 context-barrier rules in `~/.claude/skills/_shared/context-barrier-rules.md`.
 
-Within that exception, `execute-plan`, `plan-feature`, `kevin` and `map-codebase` are named
-dynamic-mode targets of `/haiku-split` (`/haiku-split execute-plan ...`,
-`/haiku-split plan-feature ...`, `/haiku-split kevin ...`, `/haiku-split map-codebase ...`). Each
-launch is confirmed separately (every milestone batch, correction round, plan-feature batch, kevin
+Within that exception, `plan-feature`, `kevin` and `map-codebase` are named
+dynamic-mode targets of `/haiku-split` (`/haiku-split plan-feature ...`, `/haiku-split kevin ...`, `/haiku-split map-codebase ...`). Each
+launch is confirmed separately (every plan-feature batch, kevin
 batch — one per `--plan`/`--domain` run, one per domain in `--e2e` — and map-codebase batch, one
 per full build or `--update`). Delegation is limited to what each skill's `## Haiku delegation (via /haiku-split)`
-section names: `execute-plan` micro-task code implementation only (main session splits, verifies
-every diff, keeps the ledger and git); `plan-feature` ADO fetch, map dossier and roadmap upsert
+section names: `plan-feature` ADO fetch, map dossier and roadmap upsert
 only; `kevin` browser driving of briefed flows only (main session keeps app setup, grading,
 UI/UX critique, cross-domain journey and reports, and replays every Critical/blocking finding);
 `map-codebase` domain map drafts and long-doc digests only (main session keeps scan, domain
 carving, `index.md`, ledger, `verify`, and all publishing, and checks every draft's flows and side
 effects against source; `--verify` never delegates). A failed piece is fixed by the main session,
-never escalated. Plain `/execute-plan`, `/plan-feature`, `/kevin` and `/map-codebase`,
+never escalated. `/execute-plan` never delegates. Plain `/plan-feature`, `/kevin` and `/map-codebase`,
 `test-feature` and `code-review` stay no-subagent.
 
 ## Task handoff

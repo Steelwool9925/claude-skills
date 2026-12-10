@@ -7,11 +7,11 @@ Read by `execute-plan/SKILL.md` §5b when the plan's `**Repos:**` line or manife
 When the plan names more than one repo:
 
 - **One branch per affected repo.** Each repo is independently versioned, so each needs its own
-  branch off its own `main-windows`/`main`, created in place in that repo's own directory. Create
+  branch off the base branch you asked for once (SKILL §6), created in place in that repo's own directory. Create
   them all before the milestone starts and record the mapping in the ledger — working against
   the wrong repo directory edits the wrong repository.
-- **Every atomic task names its repo.** The task brief states the repo and its directory; paths
-  inside the brief stay repo-relative. Never work from a path you'd have to resolve against an
+- **Every task names its repo.** The task states the repo and its directory; paths in the
+  plan's manifest stay repo-relative. Never work from a path you'd have to resolve against an
   unstated root.
 - **Verification is per repo, integration is across them.** Verify each task in its own repo, then
   ask the separate question of whether the repos still agree — a backend route rename verifies
@@ -20,7 +20,7 @@ When the plan names more than one repo:
   follow it. If the plan is silent and the change crosses a contract, stop and ask rather than
   guessing an order.
 - **Contract regeneration is a task, not a cleanup step.** If the plan names a regeneration command
-  (a generated client, a schema, stubs), run it as its own atomic task and verify its output like
+  (a generated client, a schema, stubs), run it as its own task and verify its output like
   any other diff.
-- **The 350k ceiling is per milestone, not per repo.** A milestone spanning four repos gets the
-  same budget as one spanning a single repo. Say so when projecting cost.
+- **The guards are per milestone, not per repo.** The task-count cap and the 350k estimate apply
+  to the whole milestone, however many repos it spans. Say so when projecting cost.
