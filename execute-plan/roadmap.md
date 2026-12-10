@@ -4,7 +4,7 @@ Read by `execute-plan/SKILL.md` §8 when launched with `--roadmap`. Section refe
 
 ## 8 — Roadmap execution
 
-`/execute-plan --roadmap [--optimism <1-5>]`. A roadmap is just a list of feature plans — the
+`/execute-plan --roadmap [--optimism <1-3>]`. A roadmap is just a list of feature plans — the
 register at `.claude/roadmap.md` (container-level too, in a workspace) that `plan-feature` writes.
 This mode works through it instead of a single plan, converging each item before moving to the
 next.
@@ -33,7 +33,7 @@ For each selected row, in order:
    applies, including the §6b cleanup after each approval; roadmap mode does not run milestones
    unattended.
 2. **Grade the diff.** Invoke the `test-feature` skill (`Skill` tool) with
-   `--plan <path> --optimism <n>` (`<n>` is the roadmap invocation's `--optimism`, default 3).
+   `--plan <path> --optimism <n>` (`<n>` is the roadmap invocation's `--optimism`, default 2).
    `test-feature` never spawns subagents by its own rule — nothing extra to enforce here.
 3. **Grade the live app.** Invoke the `kevin` skill (`Skill` tool) with `--plan <path>`.
 4. **Check convergence** against both reports:

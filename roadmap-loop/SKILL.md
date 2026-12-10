@@ -124,7 +124,7 @@ while the session is below Opus tier, the 350k budget ceiling, and a missing-inp
 
 ## C — Grade and correct (repeat until clean)
 
-1. `/test-feature --plan <plan> --optimism 3`. Before overwriting, copy the previous report to
+1. `/test-feature --plan <plan> --optimism 2`. Before overwriting, copy the previous report to
    `.claude/reports/<report>.round<k>.md`.
 2. `/kevin --plan <plan>`, same copying. If the plan touches **no frontend repo** (backend-only),
    skip kevin, write `LOOP | kevin=n/a (no frontend)` and let test-feature alone decide. If the plan

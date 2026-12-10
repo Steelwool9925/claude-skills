@@ -155,9 +155,9 @@ design rigor without a second scoring pass.
 
 | Plan complexity | Mode | Required session model |
 |---|---|---|
-| any | test-feature optimism 1-3; kevin `--plan`/`--domain` | Sonnet 5 |
-| 8-10 | test-feature optimism 4-5 | Opus 5 |
-| 4-7 (or no plan / no `**Complexity:**` line) | test-feature optimism 4-5 | Sonnet 5 |
+| any | test-feature optimism 1-2; kevin `--plan`/`--domain` | Sonnet 5 |
+| 8-10 | test-feature optimism 3 | Opus 5 |
+| 4-7 (or no plan / no `**Complexity:**` line) | test-feature optimism 3 | Sonnet 5 |
 | kevin `--e2e`, map lists ~5 domains or fewer | kevin `--e2e` | Sonnet 5 |
 | kevin `--e2e`, map lists more than ~5 domains | kevin `--e2e` | Opus 5 |
 

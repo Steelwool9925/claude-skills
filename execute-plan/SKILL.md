@@ -1,7 +1,7 @@
 ---
 name: execute-plan
 description: Execute an approved FEATURE_PLAN milestone by milestone in-session with a task-count guard and user-test pauses, then cleanup-crew; --roadmap works Active roadmap items. Use for /execute-plan.
-argument-hint: '[--roadmap] [--optimism <1-5>]'
+argument-hint: '[--roadmap] [--optimism <1-3>]'
 disable-model-invocation: false
 allowed-tools: Bash, Read, Write, Edit, Glob, Grep, Skill, AskUserQuestion
 ---
@@ -274,7 +274,7 @@ cleanup-crew's step 8 (plan pruning), and step 9 if no work remains (§6b), and 
 
 ## 8 — Roadmap execution
 
-`/execute-plan --roadmap [--optimism <1-5>]` works through every `Active` row of
+`/execute-plan --roadmap [--optimism <1-3>]` works through every `Active` row of
 `.claude/roadmap.md`, one item at a time, looping build / `test-feature` / `kevin` / corrections
 until both come back clean (5 correction rounds max, hard pause between items). **Read
 `execute-plan/roadmap.md` (next to this file) now and follow it in full.** Per-milestone hard stops
@@ -295,7 +295,7 @@ and §6b cleanup are unchanged inside it.
 
 ## Next step
 
-Single-plan mode: `/test-feature --plan <path> --optimism <1-5>` grades the result. Name it; do
+Single-plan mode: `/test-feature --plan <path> --optimism <1-3>` grades the result. Name it; do
 not invoke it. Roadmap mode (§8) already invokes `test-feature` and `kevin` itself as part of the
 convergence loop — nothing further to name once a run finishes.
 

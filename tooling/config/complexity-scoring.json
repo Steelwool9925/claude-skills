@@ -56,11 +56,11 @@
       { "min": 8, "max": 10, "guidance": "This is exactly the difficulty band the pipeline used to reserve for the controller alone, never a capped subagent — before implementing it, tell the user the score and ask whether the session should be running Opus 5 tier, the same gate plan-feature applies at design time." }
     ],
     "gradingLevel": {
-      "test-feature-low-optimism": { "model": "sonnet5", "note": "optimism 1-3, any plan complexity" },
+      "test-feature-low-optimism": { "model": "sonnet5", "note": "optimism 1-2, any plan complexity" },
       "kevin-plan-or-domain": { "model": "sonnet5", "note": "kevin --plan/--domain, any plan complexity" },
       "test-feature-high-optimism": [
-        { "min": 8, "max": 10, "model": "opus5", "note": "optimism 4-5, plan complexity 8-10" },
-        { "min": 1, "max": 7, "model": "sonnet5", "note": "optimism 4-5, plan complexity 4-7 or no plan / no Complexity line" }
+        { "min": 8, "max": 10, "model": "opus5", "note": "optimism 3, plan complexity 8-10" },
+        { "min": 1, "max": 7, "model": "sonnet5", "note": "optimism 3, plan complexity 4-7 or no plan / no Complexity line" }
       ],
       "kevin-e2e": {
         "domainCountAtOrBelow5": { "model": "sonnet5" },
@@ -78,7 +78,7 @@
     "fourFactorsBullets": "- 1-2: one line, one file, no ripple effects\n- 3-4: a single file or component, self-contained\n- 5-6: several files, or one full feature within a module\n- 7-8: multiple modules or services, or a change with wide blast radius\n- 9-10: cross-cutting, touching many systems or the project's core architecture\n- 1-2: fully explicit, one reasonable interpretation\n- 3-4: minor gaps, safe to fill with a stated assumption\n- 5-6: real gaps that had to be asked about before this score was possible\n- 7-8: still underspecified after asking — open-ended goal, no clear acceptance criteria\n- 9-10: closer to \"explore this space\" than a defined piece of work\n- 1-2: fully reversible, isolated, no external dependency\n- 3-4: reversible but touches shared code\n- 5-6: hard to reverse (data, published artifacts, shared infra) or depends on another repo/team\n- 7-8: production-impacting, security/data-loss potential, or blocked on external input\n- 9-10: high-stakes and largely outside this run's control — coordination, compliance, irreversible risk\n- 1-2: the approach is already known\n- 3-4: a quick look at the code/docs settles it\n- 5-6: unfamiliar library, pattern, or codebase area — real investigation needed\n- 7-8: the right approach isn't clear yet; multiple viable strategies exist\n- 9-10: genuinely open — no known approach going in",
     "featureLevelTable": "| Score | Required model |\n|---|---|\n| 1-7 | Sonnet 5, no subagents |\n| 8-10 | Opus 5, no subagents |",
     "taskLevelTable": "| Score | What the score means |\n|---|---|\n| 1-3 | Mechanical; verify with a normal-pace read (§3's verification pass, unchanged in depth). |\n| 4-7 | Real judgment involved; verify a little more slowly, re-deriving intent from the brief before checking the diff. |\n| 8-10 | This is exactly the difficulty band the pipeline used to reserve for the controller alone, never a capped subagent — before implementing it, tell the user the score and ask whether the session should be running Opus 5 tier, the same gate `plan-feature` applies at design time. |",
-    "gradingLevelTable": "| Plan complexity | Mode | Required session model |\n|---|---|---|\n| any | test-feature optimism 1-3; kevin `--plan`/`--domain` | Sonnet 5 |\n| 8-10 | test-feature optimism 4-5 | Opus 5 |\n| 4-7 (or no plan / no `**Complexity:**` line) | test-feature optimism 4-5 | Sonnet 5 |\n| kevin `--e2e`, map lists ~5 domains or fewer | kevin `--e2e` | Sonnet 5 |\n| kevin `--e2e`, map lists more than ~5 domains | kevin `--e2e` | Opus 5 |",
+    "gradingLevelTable": "| Plan complexity | Mode | Required session model |\n|---|---|---|\n| any | test-feature optimism 1-2; kevin `--plan`/`--domain` | Sonnet 5 |\n| 8-10 | test-feature optimism 3 | Opus 5 |\n| 4-7 (or no plan / no `**Complexity:**` line) | test-feature optimism 3 | Sonnet 5 |\n| kevin `--e2e`, map lists ~5 domains or fewer | kevin `--e2e` | Sonnet 5 |\n| kevin `--e2e`, map lists more than ~5 domains | kevin `--e2e` | Opus 5 |",
     "mapLevelTable": "| Mode | Required session model |\n|---|---|\n| Full build, `--update` | Sonnet 5 |\n| `--verify` | none — a zero-token deterministic script check, no model reasoning involved |"
   }
 }

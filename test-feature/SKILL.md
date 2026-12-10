@@ -1,7 +1,7 @@
 ---
 name: test-feature
-description: Grade an implemented feature against its plan at --optimism 1-5 (coverage, completeness, security, deployment) and write a go/no-go report. Use for /test-feature.
-argument-hint: '--plan <FEATURE_PLAN_Name.md> --optimism <1-5>'
+description: Grade an implemented feature against its plan at --optimism 1-3 (coverage, completeness, security, deployment) and write a go/no-go report. Use for /test-feature.
+argument-hint: '--plan <FEATURE_PLAN_Name.md> --optimism <1-3>'
 disable-model-invocation: false
 allowed-tools: Bash, Read, Write, Glob, Grep, AskUserQuestion
 ---
@@ -16,16 +16,21 @@ You diagnose and recommend. Fixes go back through `/execute-plan`, or to `/simpl
 mechanical cleanups. A reviewer that silently rewrites the code under review has destroyed the
 evidence.
 
-**Never spawn subagents.** Run every step of this skill — stack detection, coverage runs, every
+**Never spawn subagents, and never invoke `code-review` or `/code-review`** — it forks a subagent
+regardless of mode. Run every step of this skill — stack detection, coverage runs, every
 evaluation vector, and the §7 correctness pass — in the current session yourself. Dispatching a
 subagent for a vector or a repo fragments the evidence trail this report depends on.
 
-Usage: `/test-feature --plan <path to FEATURE_PLAN_<Name>.md> --optimism <1-5>`
+Usage: `/test-feature --plan <path to FEATURE_PLAN_<Name>.md> --optimism <1-3>`
 
 Artifact paths come from `~/.claude/skills/_shared/pipeline-contract.md`. The model floor below
-comes from `~/.claude/skills/_shared/complexity-scoring.md`. Capture the diff of the files listed
-in the plan's File Impact Manifest — `git diff` plus `git diff --staged`, falling back to the
-working tree if nothing is staged.
+comes from `~/.claude/skills/_shared/complexity-scoring.md`.
+
+**The diff.** `/execute-plan` commits and pushes after each approved milestone, so the working
+tree alone is usually empty by the time this runs. **Ask the base branch once** (one
+`AskUserQuestion`: "Which branch is the base?", applied to every repo in a workspace), then capture
+the diff of the files listed in the plan's File Impact Manifest as `git diff <base>...HEAD --
+<files>` plus any uncommitted changes (`git diff HEAD -- <files>`).
 
 ## 0 — Locate the plan
 
@@ -35,8 +40,8 @@ working tree if nothing is staged.
   exact string match. More than one plausible match → ask which one, listing the candidates.
 - A feature was named but no plan matches it → consult the map files instead
   (`.claude/maps/index.md`, then the relevant domain map) to find the feature's functional area,
-  then capture the diff from the full working tree (`git diff` / `git diff --staged`) rather than
-  a File Impact Manifest, since none exists. Grade the Completeness vector (§5.1) against what the
+  then capture the full diff against the base branch (the question above) rather than a File
+  Impact Manifest, since none exists. Grade the Completeness vector (§5.1) against what the
   map says the feature should do, and say plainly in the report's header that no formal plan
   existed for this run.
 - No feature was named at all → the newest `.claude/plans/FEATURE_PLAN_*.md` (container too, in a
@@ -50,16 +55,16 @@ Read the plan's `**Complexity:**` line (from the plan §0 located, if one was fo
 design rigor. Look the required tier up deterministically rather than re-reading the table by eye:
 
 ```bash
-# --optimism 1-3, any plan complexity
+# --optimism 1-2, any plan complexity
 node ~/.claude/skills/tooling/cli.mjs complexity-scoring.modelForGate '["gradingLevel", null, {"mode":"test-feature-low-optimism"}]'
-# --optimism 4-5, with the plan's Complexity score
+# --optimism 3, with the plan's Complexity score
 node ~/.claude/skills/tooling/cli.mjs complexity-scoring.modelForGate '["gradingLevel", <score>, {"mode":"test-feature-high-optimism"}]'
 ```
 
 Returns `{"model": "sonnet5" | "opus5", "note": "..."}`. Check the required tier against the model
 actually powering this session. If the session already meets or exceeds it, continue. If not, tell
 the user the plan's complexity, the chosen `--optimism` level, and the required tier; ask them to
-switch (`/model`) and wait — don't grade a High-complexity feature at optimism 4-5 under a
+switch (`/model`) and wait — don't grade a High-complexity feature at optimism 3 under a
 lower-tier model "just this once." If they explicitly choose to proceed anyway, note it in the
 report's header so `/execute-plan`'s correction loop and any later reviewer can see the report was
 produced below the required tier.
@@ -70,40 +75,33 @@ level; it's a flat Sonnet 5 floor either way.
 
 ## 1 — Optimism scale
 
-`--optimism` drastically alters your posture. Default to **3** if omitted.
+`--optimism` drastically alters your posture. Default to **2** if omitted. A value outside 1–3 is
+rejected with a one-line message; do not guess a mapping.
 
 | Level | Posture | Runs tests? |
 |---|---|---|
-| **1** Fully optimistic | Assume the code works. Basic completeness check against the plan. Glaring syntax errors or catastrophic build failures only. | No |
-| **2** Standard | Basic logic flaws and standard best practices. | No |
-| **3** Thorough *(default)* | Investigate edge cases. Common security vulnerabilities (SQL injection, XSS) and basic performance bottlenecks. | **Yes** |
-| **4** Pessimistic | Actively look for ways the code will break. Scrutinise data bounds, error handling, thread safety, resource leaks. | **Yes** |
-| **5** Paranoid | Trust nothing. Assume the code is fragile and under attack. Obscure vulnerabilities, catastrophic deployment hazards, severe algorithmic inefficiency. | **Yes** |
+| **1** Static | Assume the code works. Completeness check against the plan, glaring syntax errors and catastrophic build failures, basic logic flaws and standard best practices. | No |
+| **2** Thorough *(default)* | Investigate edge cases. Common security vulnerabilities (SQL injection, XSS) and basic performance bottlenecks. | **Yes** |
+| **3** Paranoid | Trust nothing. Assume the code is fragile and under attack: scrutinise data bounds, error handling, thread safety and resource leaks, obscure vulnerabilities, catastrophic deployment hazards and severe algorithmic inefficiency. | **Yes** |
 
-Levels 1–2 reason statically over the diff and are cheap. Levels 3–5 build and run for real, and
-cost accordingly — say so before starting a level 4 or 5 run on a large repo.
+Level 1 reasons statically over the diff and is cheap. Levels 2–3 build and run for real, and cost
+accordingly — say so before starting a level 3 run on a large repo.
 
 ## 2 — Stack detection and coverage
 
-Detect by marker file and run the matching command at optimism 3+:
-
-`map.mjs scan` reports the detected stack. Match it to a command:
+At optimism 2+, `map.mjs scan` reports the detected stack. Match it to a command:
 
 | Stack | Marker | Coverage command |
 |---|---|---|
 | dotnet | `*.csproj` / `*.sln` | `dotnet test --collect:"XPlat Code Coverage"` |
-| flutter | `pubspec.yaml` | `flutter test --coverage`, then parse `coverage/lcov.info` |
 | node | `package.json` (jest/vitest) | `npm test -- --coverage` |
-| python | `pyproject.toml`, `pytest.ini`, `requirements.txt`, `setup.py` | `pytest --cov` |
+| python | `pyproject.toml`, `pytest.ini`, `setup.py` | `pytest --cov` |
 | go | `go.mod` | `go test -cover ./...` |
 | jvm | `pom.xml`, `build.gradle` | `mvn verify` (JaCoCo) or `./gradlew test jacocoTestReport` |
-| android | `AndroidManifest.xml` | `./gradlew testDebugUnitTest` |
-| rust | `Cargo.toml` | `cargo test`; coverage via `cargo llvm-cov` if present |
-| ruby | `Gemfile` | `bundle exec rspec` or `rake test`; coverage via SimpleCov |
-| php | `composer.json` | `vendor/bin/phpunit --coverage-text` |
-| cpp | `CMakeLists.txt` | `ctest`; coverage via gcov/lcov if configured |
-| swift | `Package.swift` | `swift test --enable-code-coverage` |
-| elixir | `mix.exs` | `mix test --cover` |
+| flutter | `pubspec.yaml` | `flutter test --coverage`, then parse `coverage/lcov.info` |
+
+Any other stack (Rust, Ruby, PHP, C++, Swift, Elixir, Android): use the project's own documented
+test command, with coverage only if the project already configures it.
 
 **Confirm before running.** Outside .NET and Node the coverage tooling is optional and often
 absent — `cargo llvm-cov`, SimpleCov and gcov are all opt-in. Check the project's own scripts
@@ -154,7 +152,7 @@ If the plan names more than one repo (its `**Repos:**` line and the manifest's R
 - **Check that the repos still agree.** Each repo passing its own tests says nothing about the
   contract between them. Verify that a changed route, DTO, queue message shape or generated
   client was updated on both sides — this is the failure mode unit tests structurally cannot
-  catch, and at optimism 3+ it is mandatory.
+  catch, and at optimism 2+ it is mandatory.
 
 ## 2b — End-to-end trace (systematic debugging)
 
@@ -180,8 +178,8 @@ Coverage is not quality. Flag:
 - Missing **edge cases, error paths, and boundary values**.
 - **Tautological mocks** — "mock returns X, assert X" — that verify nothing real.
 - **Coverage theatre** — lines counted as covered but never actually asserted.
-- High-coverage, low-value tests. Recommend **mutation testing** where the stronger signal would
-  be worth the cost.
+- High-coverage, low-value tests. At optimism 3, recommend **mutation testing** where the stronger
+  signal would be worth the cost.
 
 **Test economy.** The target is the fewest tests that cover the most lines and branches of the
 changed code. A small suite with full coverage is not a gap; a large suite with the same coverage
@@ -189,7 +187,7 @@ is a finding. Flag each of these as a **Warning**, never a Critical Failure, wit
 suggestion as a Correction Plan item (repo, file, which tests to merge or parameterize):
 
 - **Overlapping tests** — several tests driving the same unit through the same branches, where one
-  test or one parameterized table would do. At level 3 and above, show it: the coverage of the
+  test or one parameterized table would do. At level 2 and above, show it: the coverage of the
   suite with a suspect test removed, from the real tool, equals the coverage with it present.
 - **Unparameterized duplicates** — copy-pasted tests differing only in input and expected output.
 - **Mock-echo and assertion-free tests** — already flagged above; also count them as redundant.
@@ -201,7 +199,8 @@ never flagged for removal, only for merging.
 
 ## 5 — Mandatory evaluation vectors
 
-Every level evaluates all five. Intensity scales with optimism; **none may be skipped.**
+Every level evaluates all five; **none may be skipped.** Level 1 gives each vector one line, level
+2 full depth, level 3 adversarial depth.
 
 1. **Completeness** — does the code fulfil every requirement and milestone in the plan file?
 2. **Vulnerabilities and security hazards** — authentication bypasses, injection flaws, data
@@ -233,11 +232,9 @@ with no reasoning. If the code is clean, say so — do not invent issues.
 
 ## 7 — Correctness pass
 
-Never invoke the `code-review` skill (or `/code-review`) from here, in any mode — it launches as a
-background/forked subagent regardless of its own or the project's no-subagent instructions, which
-this skill's evidence trail cannot tolerate. Instead, apply `code-review`'s own dimensions to the
-same diff yourself, inline, in this session: correctness bugs, reuse/simplification opportunities,
-and efficiency cleanups. De-duplicate against findings you already made in §4–§6 before reporting.
+Apply `code-review`'s correctness dimension to the same diff yourself, inline, in this session:
+bugs the diff introduces. De-duplicate against findings you already made in §4–§6 before
+reporting. Reuse and simplification opportunities belong to `/simplify`, not this report.
 
 ## 8 — Output
 
@@ -248,9 +245,8 @@ Write `.claude/reports/TEST_REPORT_<Name>.md`:
 Plan: <path, or "none — sourced from map files (<paths>)" per §0>   Optimism: <n>   Generated: <ISO date>
 
 ## Verdict
-<one line: ship / fix first / do not ship>
+<one line: ship / fix first / do not ship, plus a one-line summary of what passed>
 
-## Passes
 ## Warnings
 ## Critical Failures
 
@@ -264,37 +260,32 @@ Plan: <path, or "none — sourced from map files (<paths>)" per §0>   Optimism:
 <only when the change spans repos: is each side of every changed contract updated?>
 
 ## Correction Plan
-1. [repo] <atomic fix — file, what, why>
+1. [repo] <fix — file, what, why>
 2. ...
 ```
 
-The **Correction Plan** must be a numbered list of atomic fixes, each phrased so
-`/execute-plan`'s decomposer can consume it directly as a task list. **Each item names its repo**,
-matching the plan's manifest. Vague entries like "improve error handling" are useless there — name
+The **Correction Plan** must be a numbered list of fixes, one per manifest group, each phrased so
+`/execute-plan` can take it directly as a task. **Each item names its repo**, matching the plan's
+manifest. Vague entries like "improve error handling" are useless there — name
 the repo, the file, the change, and the reason.
 
 For a cross-repo feature the report goes to `<container>/.claude/reports/TEST_REPORT_<Name>.md`.
 
 ## Common mistakes
 
-- Editing source. This skill writes one file: the report.
-- Spawning a subagent for any part of the grading, including the §7 correctness pass.
-- Quoting a coverage number without the command output that produced it.
+- Editing source, spawning a subagent, or invoking `/code-review`. This skill writes one file and
+  runs everything in the session.
+- Quoting a coverage number without the command output that produced it, or reporting "tests pass"
+  when the build actually failed.
 - Asking for more tests to lift coverage, or flagging redundant tests as Critical. Redundancy is a
   Warning with a merge suggestion.
-- Reporting "tests pass" when the build actually failed.
-- Skipping a mandatory vector because the optimism level is low. Scale intensity, never skip.
-- Grading a High-complexity plan at optimism 4-5 under a model below the required tier instead of
-  telling the user and asking them to switch.
-- Invoking `/code-review` or the `code-review` skill at all — it forks a subagent regardless of mode; do the correctness pass inline instead.
-- Applying the .NET checklist to a Flutter or Node repo — or to the wrong repo in a workspace.
-- A Correction Plan that `/execute-plan` cannot decompose, or one that omits the repo per item.
-- Declaring a cross-repo change clean because each repo passed its own tests. Check the contract.
-- Reporting a defect from the symptom without tracing it to the originating layer, or naming a
-  root cause the §2b experiments did not confirm.
-- Adding log lines or debug code to the repo to instrument the trace. Use existing logs, verbose
-  flags or scratchpad scripts.
-- Judging architecture from directory names when the repo has a `CLAUDE.md` that says otherwise.
+- Skipping a mandatory vector because the optimism level is low (scale intensity, never skip), or
+  grading a High-complexity plan at optimism 3 under a model below the required tier.
+- Applying the wrong stack's checklist, or declaring a cross-repo change clean because each repo
+  passed its own tests. Check the contract.
+- Reporting a defect from the symptom, naming a root cause the §2b experiments did not confirm,
+  adding debug code to the repo, or judging architecture from directory names over `CLAUDE.md`.
+- A Correction Plan `/execute-plan` cannot take as tasks, or one that omits the repo per item.
 
 ## Next step
 
