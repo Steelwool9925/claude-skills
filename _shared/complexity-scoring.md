@@ -131,9 +131,9 @@ or above the required tier, tell the user the score and ask them to switch (`/mo
 continuing; wait rather than proceeding on a lower tier by default. If they explicitly choose to
 proceed anyway, note in the plan that it was designed below the required tier.
 
-## Task-level use (retired)
+## Task-level use (execute-plan, at decompose)
 
-> **No skill uses this grain any more.** `execute-plan` no longer scores tasks; it gates once per
+> **Retired: no skill uses this grain any more.** `execute-plan` no longer scores tasks; it gates once per
 > milestone on the plan's feature-level score (advisor at 8+). The table below and the
 > `taskLevel` gate are kept only for reference.
 
