@@ -23,7 +23,7 @@ export const REGISTRY = [
   ['PreToolUse', 'Bash|PowerShell', 'map-hooks.mjs', 60],
   ['PreToolUse', 'Read|Edit|Write|MultiEdit|NotebookEdit|Grep|Glob|Bash|PowerShell', 'ignore-guard.mjs', 10],
   ['PreToolUse', 'Agent|Task|Workflow', 'agent-guard.mjs', 5],
-  ['PreToolUse', 'Skill|Write|Edit|MultiEdit|NotebookEdit|Read|Grep|Glob', 'skill-scope.mjs', 5],
+  ['PreToolUse', 'Skill|Write|Edit|MultiEdit|NotebookEdit|Read|Grep|Glob|mcp__claude-in-chrome__.*|mcp__.*chrome-devtools__.*', 'skill-scope.mjs', 5],
   ['PreToolUse', 'Write|Edit|MultiEdit', 'handoff-ledger.mjs', 5],
   ['PreToolUse', 'mcp__claude-artifacts__.*', 'map-hooks.mjs', 5],
   ['PostToolUse', 'Write|Edit|MultiEdit', 'handoff-ledger.mjs', 5],
