@@ -27,6 +27,13 @@ const stamp = (f, d) => fs.utimesSync(f, d, d)
 const write = (name, text, d) => { const f = path.join(dir, name); fs.writeFileSync(f, text); stamp(f, d); return f }
 const clean = () => { for (const f of fs.readdirSync(dir)) fs.rmSync(path.join(dir, f)) }
 const ev = (id, name, extra = {}) => ({ session_id: id, hook_event_name: name, cwd: root, ...extra })
+// A Stop with a valid handoff at the threshold: the FIRST one blocks once with the exact clear line, then it is silent.
+const validStop = (id, now) => {
+  const r = evaluate(ev(id, 'Stop'), now)
+  assert.equal(r.decision, 'block')
+  assert.match(r.reason, /Reply to the user with exactly this line and nothing else: Run \/clear\./)
+  assert.equal(evaluate(ev(id, 'Stop'), now), null) // one-shot: never again
+}
 
 test('required: assess flags a missing handoff, stale mtime, missing sections and a missing ledger row', () => {
   clean()
@@ -75,7 +82,7 @@ test('required: Stop blocks until valid, every time, even in a read-only session
   write('p.md', GOOD, at(2))
   assert.equal(evaluate(ev(id, 'Stop'), at(2, 10)).decision, 'block') // handoff ok, ledger row missing
   write('LEDGER.md', '| t | p.md | Created | s |\n', at(2, 20))
-  assert.equal(evaluate(ev(id, 'Stop'), at(2, 30)), null)
+  validStop(id, at(2, 30))
 })
 
 test('required: an edit after the handoff makes it stale; handoff-folder writes do not', () => {
@@ -84,14 +91,14 @@ test('required: an edit after the handoff makes it stale; handoff-folder writes 
   evaluate(ev(id, 'SessionStart'), at(0))
   write('p.md', GOOD, at(1))
   write('LEDGER.md', '| t | p.md | Created | s |\n', at(1, 5))
-  assert.equal(evaluate(ev(id, 'Stop'), at(1, 10)), null)
+  validStop(id, at(1, 10))
   evaluate(ev(id, 'PostToolUse', { tool_name: 'Edit', tool_input: { file_path: path.join(root, 'src.js') } }), at(3))
   assert.equal(evaluate(ev(id, 'Stop'), at(3, 5)).decision, 'block')
   write('p.md', GOOD, at(4))
   write('LEDGER.md', '| t | p.md | Created | s |\n| t2 | p.md | Updated | s |\n', at(4, 3))
   evaluate(ev(id, 'PostToolUse', { tool_name: 'Write', tool_input: { file_path: path.join(dir, 'p.md') } }), at(4, 1))
   evaluate(ev(id, 'PostToolUse', { tool_name: 'Edit', tool_input: { file_path: path.join(dir, 'LEDGER.md') } }), at(4, 4))
-  assert.equal(evaluate(ev(id, 'Stop'), at(4, 10)), null)
+  validStop(id, at(4, 10)) // the stale block in between re-armed the announcement
 })
 
 test('required: mutating shell commands count as edits; reads, redirects to /dev/null and handoff writes do not', () => {
@@ -203,7 +210,7 @@ test('required: Stop stays silent while a subagent runs (no block spam), then va
   assert.equal(evaluate(ev(id, 'Stop'), at(2, 5)).decision, 'block') // done but handoff still invalid: block again
   write('p.md', GOOD, at(3))
   write('LEDGER.md', '| t | p.md | Created | s |\n', at(3, 5))
-  assert.equal(evaluate(ev(id, 'Stop'), at(3, 10)), null) // valid: finished
+  validStop(id, at(3, 10)) // valid: finished
 })
 
 test('required: a stuck subagent stops being waited on after agentWaitMs; several agents are tracked separately', () => {
@@ -248,16 +255,15 @@ test('required: a compaction or resume SessionStart keeps the running subagent a
   assert.doesNotMatch(evaluate(ev(id, 'Stop'), at(2, 10)).reason, /Last counted work/)
 })
 
-test('required: the block message tells the subagent to end with "Run /clear." and the model to relay it verbatim', () => {
+test('required: the block message keeps /clear out of the subagent; the hook dictates the line once valid', () => {
   const a = { problems: ['x'], dir: '/d', name: 'p.md', existed: true, row: '| r |', sections: ['s'] }
   const hit = message(a)
   assert.match(hit, /context threshold reached/)
   assert.doesNotMatch(hit, /no-subagent rule/)
   assert.match(hit, /ONLY a Haiku subagent/)
-  assert.match(hit, /END its final report with exactly the line "Run \/clear\."/)
-  assert.match(hit, /relay that line to the user VERBATIM/)
-  assert.match(hit, /Never say it before the handoff is valid/)
-  assert.doesNotMatch(hit, /NOT to mention \/clear/)
+  assert.match(hit, /subagent must NOT mention \/clear/)
+  assert.match(hit, /the hook itself will tell you the exact line/)
+  assert.doesNotMatch(hit, /END its final report/)
   // the refusal text no longer tells anyone to /clear
   clean()
   const id = sid()
@@ -287,11 +293,14 @@ test('required: thresholdHit reads the per-session flag; the block message follo
   try {
     const stop = (ts, tp) => evaluateRaw({ ...ev(id, 'Stop'), transcript_path: tp }, at(ts)) // the real thresholdHit
     evaluate(ev(id, 'SessionStart'), at(0))
-    assert.match(stop(1, 'C:/t/sess-abc.jsonl').reason, /END its final report with exactly the line "Run \/clear\."/) // threshold session
+    assert.match(stop(1, 'C:/t/sess-abc.jsonl').reason, /HANDOFF REQUIRED \(context threshold reached\)/) // threshold session
     assert.equal(stop(1, 'C:/t/another.jsonl').decision, undefined) // other session, no flag: nothing is demanded (only the one-time hint)
     write('p.md', GOOD, at(2))
     write('LEDGER.md', '| t | p.md | Created | s |\n', at(2, 5))
-    assert.equal(stop(2, 'C:/t/sess-abc.jsonl'), null) // valid: the hook itself prints nothing (the model relays the subagent's line)
+    const done = stop(2, 'C:/t/sess-abc.jsonl') // valid at the threshold: one block that dictates the clear line
+    assert.equal(done.decision, 'block')
+    assert.match(done.reason, /exactly this line and nothing else: Run \/clear\./)
+    assert.equal(stop(2, 'C:/t/sess-abc.jsonl'), null) // then never again
   } finally { delete process.env.CLAUDE_HANDOFF_FLAG_DIR }
 })
 
@@ -365,5 +374,5 @@ test('required: /handoff is recognised in both prompt forms and not in look-alik
   const id = sid() // at the threshold the manual flag does not change the message: the clear rule stays
   evaluate(ev(id, 'SessionStart'), at(0))
   evaluate(ev(id, 'UserPromptSubmit', { prompt: '/handoff' }), at(1))
-  assert.match(evaluate(ev(id, 'Stop'), at(2)).reason, /END its final report with exactly the line "Run \/clear\."/)
+  assert.match(evaluate(ev(id, 'Stop'), at(2)).reason, /HANDOFF REQUIRED \(context threshold reached\)/)
 })
