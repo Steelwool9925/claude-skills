@@ -20,7 +20,7 @@ context-barrier rules encoded in `workflow.js.tmpl` and the hard-rules block. Th
 edits the target skill. In **static mode** (§1-§9) it also never reads project source code.
 
 **Two modes.** A target whose `SKILL.md` contains a `## Haiku delegation (via /haiku-split)`
-section runs in **dynamic mode** (§10). Today that is `execute-plan`, `plan-feature`, `kevin` and `map-codebase`. Dynamic
+section runs in **dynamic mode** (§10). Today that is `execute-plan`, `kevin` and `map-codebase`. Dynamic
 mode is the only mode in which the main session works the target's own steps and reads project
 source; Haiku receives only the delegation points that section names. Every other target runs in
 static mode, unchanged. A target without that section never runs in dynamic mode.
@@ -29,7 +29,7 @@ Usage:
   `/haiku-split <skill-name | path> [--limit <tokens>] [--task-size <tokens>] [--max-segments <n>] [--args "<args for the target skill>"]`
 
 `--args` is passed to the target verbatim, so a target flag keeps its dashes:
-`/haiku-split execute-plan --args "--roadmap"`, `/haiku-split plan-feature --args "--ado 1234"`.
+`/haiku-split execute-plan --args "--roadmap"`, `/haiku-split kevin --args "--plan <path>"`.
 
 Defaults: `--limit 100000`, `--task-size 20000`, `--max-segments 10`.
 Haiku model ID is exactly `claude-haiku-4-5-20251001`. It is set explicitly on every `agent()` call:
@@ -44,7 +44,7 @@ an omitted model inherits the controller's model and breaks the Haiku bound.
 4. Read the target `SKILL.md` and every `_shared` or reference file it names. If it has a
    `## Haiku delegation (via /haiku-split)` section, go to §10 now; §2-§9 do not apply. Otherwise
    read no project source.
-5. Name the single scope **AREA**: `<skill-name>` plus the `--args` value, e.g. `plan-feature:ADO-123`.
+5. Name the single scope **AREA**: `<skill-name>` plus the `--args` value, e.g. `kevin:checkout`.
 6. Run folder: `<cwd>/.claude/haiku-split/<skill-name>/<YYYYMMDD-HHMM>/`. Create it.
 
 ## 2 — Classify every step
@@ -159,7 +159,7 @@ At each delegation point:
    interfaces, the exact acceptance check. Size it to `--task-size`. Add `Depends on` for every
    earlier brief whose output it reads.
 2. **Run folder.** Per §1 step 6, one folder per batch (a milestone, a correction round or a
-   plan-feature batch). Write `TASKS.md` (hard rules from `templates/hard-rules.md`, deleting
+   kevin or map-codebase batch). Write `TASKS.md` (hard rules from `templates/hard-rules.md`, deleting
    lines that cannot apply), `handoff-0.md`, `notes.md`, `progress.log`, and render `workflow.js`
    exactly as in §4, then run the same parse check.
 3. **Show.** Short table: briefs, estimated segments, LIMIT, MAX_SEGMENTS, run folder, and what
@@ -193,15 +193,14 @@ target defines. The main session adds it to the target's ledger or budget the wa
 carries to another run, a resume, or another skill, and every segment it launches must obey the
 context-barrier rules in `~/.claude/skills/_shared/context-barrier-rules.md`.
 
-Within that exception, `execute-plan`, `plan-feature`, `kevin` and `map-codebase` are named
+Within that exception, `execute-plan`, `kevin` and `map-codebase` are named
 dynamic-mode targets of `/haiku-split` (`/haiku-split execute-plan ...`,
-`/haiku-split plan-feature ...`, `/haiku-split kevin ...`, `/haiku-split map-codebase ...`). Each
-launch is confirmed separately (every milestone batch, correction round, plan-feature batch, kevin
+`/haiku-split kevin ...`, `/haiku-split map-codebase ...`). Each
+launch is confirmed separately (every milestone batch, correction round, kevin
 batch — one per `--plan`/`--domain` run, one per domain in `--e2e` — and map-codebase batch, one
 per full build or `--update`). Delegation is limited to what each skill's `## Haiku delegation (via /haiku-split)`
 section names: `execute-plan` micro-task code implementation only (main session splits, verifies
-every diff, keeps the ledger and git); `plan-feature` ADO fetch, map dossier and roadmap upsert
-only; `kevin` browser driving of briefed flows only (main session keeps app setup, grading,
+every diff, keeps the ledger and git); `kevin` browser driving of briefed flows only (main session keeps app setup, grading,
 UI/UX critique, cross-domain journey and reports, and replays every Critical/blocking finding);
 `map-codebase` domain map drafts and long-doc digests only (main session keeps scan, domain
 carving, `index.md`, ledger, `verify`, and all publishing, and checks every draft's flows and side
