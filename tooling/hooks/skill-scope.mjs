@@ -1,8 +1,11 @@
 #!/usr/bin/env node
 // skill-scope.mjs — Hook #9. Enforces three skills' "writes only X" / "never reads source" rules.
 //   plan-feature : may write only .claude/plans/ (the plan)
-//   test-feature : may write only .claude/reports/ (the report)
-//   kevin        : may write only .claude/reports/ + .claude/browser/, and may not read source files
+//   test-feature : may write only .claude/reports/ (the report); Chrome MCP calls need approval
+//   kevin        : may write only .claude/reports/ + .claude/browser/, may not read source files;
+//                  Chrome MCP calls need approval
+// Chrome MCPs (claude-in-chrome, chrome-devtools) are a last resort behind the Playwright runner,
+// so for test-feature and kevin every call returns an 'ask' decision (a native approve/deny prompt).
 // A hook cannot see which skill is active, so this script tracks it per session_id:
 //   UserPromptSubmit : `/plan-feature ...` style prompts set the active skill; any other `/skill`
 //                      clears it; the plain prompt `skill-scope off` clears it by hand.
@@ -19,13 +22,14 @@ const MAX_AGE_MS = 12 * 3600 * 1000
 export const ORCHESTRATORS = new Set(['pigeon', 'execute-plan', 'roadmap-loop', 'haiku-split'])
 export const SCOPED = {
   'plan-feature': { writes: [/(^|\/)\.claude\/plans\//], label: 'the plan under .claude/plans/' },
-  'test-feature': { writes: [/(^|\/)\.claude\/reports\//], label: 'the report under .claude/reports/' },
-  kevin: { writes: [/(^|\/)\.claude\/(reports|browser)\//], label: 'the report under .claude/reports/ and runner output under .claude/browser/', noSourceReads: true }
+  'test-feature': { writes: [/(^|\/)\.claude\/reports\//], label: 'the report under .claude/reports/', noChrome: true },
+  kevin: { writes: [/(^|\/)\.claude\/(reports|browser)\//], label: 'the report under .claude/reports/ and runner output under .claude/browser/', noSourceReads: true, noChrome: true }
 }
 // Always writable whatever skill is active: scratch space, handoffs, auto-memory.
 const ALWAYS_WRITABLE = [/(^|\/)\.claude\/handoff\//, /(^|\/)\.claude\/projects\//]
 // Always readable for kevin: pipeline artifacts, installed skills, scratch space, screenshots.
 const KEVIN_READABLE = [/(^|\/)\.claude\//, /\.(png|jpe?g|gif|webp|md|txt|log|ya?ml|json)$/i]
+export const CHROME_TOOL = /^mcp__(claude-in-chrome|.*chrome-devtools)__/i
 export const SOURCE_EXT = /\.(m?[jt]sx?|cjs|cs|vb|py|dart|java|kt|go|rb|php|rs|vue|svelte|razor|cshtml|html?|s?css|less|sql|swift|cpp|c|h)$/i
 
 export const skillOf = name => String(name || '').replace(/^.*:/, '').toLowerCase()
@@ -77,6 +81,10 @@ export function evaluateTool (input, now = Date.now()) {
   if (!scope) return null
   const cwd = input.cwd || process.cwd()
   const ti = input.tool_input || {}
+
+  if (scope.noChrome && CHROME_TOOL.test(tool)) {
+    return preDecision('ask', `/${scope.name} uses the Playwright runner (~/.claude/skills/browser-runner/runner.mjs) first; Chrome MCPs are a last resort. Approve only if the runner was installed and tried and still fails, or the target needs your real logged-in Chrome session (SSO, an extension). "${tool}"`)
+  }
 
   if (/^(Write|Edit|MultiEdit|NotebookEdit)$/.test(tool)) {
     const f = targetPath(input)

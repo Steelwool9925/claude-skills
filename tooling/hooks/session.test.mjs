@@ -154,6 +154,26 @@ test('scope: kevin never reads source but can read maps, plans, images', () => {
   assert.equal(grep('/proj/.claude/maps'), null)
 })
 
+test('scope: Chrome MCP calls ask for approval under kevin and test-feature only', () => {
+  const asked = out => out && out.hookSpecificOutput.permissionDecision === 'ask'
+  const chrome = (id, tool) => evaluateTool({ session_id: id, tool_name: tool, tool_input: {}, cwd: '/proj' })
+  const tools = ['mcp__claude-in-chrome__navigate', 'mcp__plugin_chrome-devtools-mcp_chrome-devtools__click', 'mcp__chrome-devtools__take_snapshot']
+  for (const skill of ['kevin', 'test-feature']) {
+    const id = sid()
+    evaluatePrompt({ session_id: id, prompt: `/${skill}` })
+    for (const t of tools) assert.ok(asked(chrome(id, t)), `${skill} ${t}`)
+    assert.equal(chrome(id, 'mcp__claude-artifacts__list_files'), null) // unrelated MCP tools are untouched
+  }
+  const p = sid()
+  evaluatePrompt({ session_id: p, prompt: '/plan-feature x' })
+  assert.equal(chrome(p, tools[0]), null) // plan-feature has no Chrome rule
+  const o = sid()
+  evaluatePrompt({ session_id: o, prompt: '/execute-plan' })
+  evaluateTool({ session_id: o, tool_name: 'Skill', tool_input: { skill: 'kevin' } })
+  assert.equal(chrome(o, tools[0]), null) // orchestrators stay exempt
+  assert.equal(chrome(sid(), tools[0]), null) // no marker, no restriction
+})
+
 test('scope: orchestrators keep sub-skills from re-scoping the session', () => {
   const id = sid()
   evaluatePrompt({ session_id: id, prompt: '/execute-plan' })
