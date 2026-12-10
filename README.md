@@ -26,6 +26,13 @@ hard-pauses for me at the decisions that are mine to make. One further skill,
 | **`/handoff`** | Writes the project handoff on demand, below the ~200k context threshold: arms the `handoff-required` hook for the session, a Haiku subagent writes `.claude/handoff/<file>.md` plus a `LEDGER.md` row, then it disarms. No "Run /clear." line. Without it, a handoff is demanded only at the ~200k threshold. | `.claude/handoff/<file>.md`, `LEDGER.md` row |
 | **`/haiku-split`** | Splits any skill's steps into Haiku-sized tasks and runs them as a chained, context-capped Haiku Workflow with handoff files. Launches only after you confirm each run; judgment and approval steps stay with the main session. | a run folder (task spec + workflow script + notes) |
 
+### This repo's own maps
+
+`.claude/maps/` holds `/map-codebase` maps of this repo (seven domains plus `index.md`) and is tracked, not
+gitignored, so the per-folder `CLAUDE.md` files that `map.mjs claudemd` generates (they `@import` those maps)
+resolve on every clone. Edit outside each file's `<!-- map-codebase:start/end -->` block; the block is rewritten
+on the next run.
+
 ### Skill frontmatter
 
 Every `SKILL.md` opens with YAML frontmatter:

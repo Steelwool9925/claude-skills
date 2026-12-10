@@ -1,0 +1,86 @@
+{
+ "generated": "2026-12-10",
+ "headSha": "ec6b868",
+ "mode": "domains",
+ "clusters": [
+  {
+   "name": "claude-monitor",
+   "files": 35
+  },
+  {
+   "name": "tooling-lib",
+   "files": 24
+  },
+  {
+   "name": "tooling-hooks",
+   "files": 15
+  },
+  {
+   "name": "map-codebase",
+   "files": 10
+  },
+  {
+   "name": "browser-runner",
+   "files": 3
+  },
+  {
+   "name": "pipeline-skills",
+   "files": 1
+  },
+  {
+   "name": "shared-contracts",
+   "files": 0
+  }
+ ],
+ "links": [
+  {
+   "from": "tooling-lib",
+   "to": "tooling-hooks",
+   "imports": 4,
+   "seams": [
+    "tooling/run-tests.mjs -> tooling/hooks/guards.test.mjs",
+    "tooling/run-tests.mjs -> tooling/hooks/handoff-required.test.mjs",
+    "tooling/run-tests.mjs -> tooling/hooks/maps.test.mjs"
+   ]
+  }
+ ],
+ "hotspots": [
+  {
+   "file": "map-codebase/harness.mjs",
+   "cluster": "map-codebase",
+   "importedBy": [
+    "browser-runner",
+    "tooling-hooks",
+    "tooling-lib"
+   ]
+  }
+ ],
+ "mechanisms": [],
+ "featurePaths": [],
+ "coverage": {
+  "js": {
+   "files": 57,
+   "resolved": 95,
+   "external": 169,
+   "unresolved": 20
+  },
+  "cs": {
+   "files": 31,
+   "resolved": 51,
+   "external": 0,
+   "unresolved": 0,
+   "typesIndexed": 38
+  },
+  "py": {
+   "files": 4,
+   "resolved": 0,
+   "external": 28,
+   "unresolved": 0
+  }
+ },
+ "unmapped": {
+  "count": 4,
+  "ambiguous": [],
+  "imported": []
+ }
+}
