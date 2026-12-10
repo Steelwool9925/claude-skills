@@ -250,13 +250,12 @@ specific use, and only if the harness's own permission mode or tool-allowlist ac
 pre-authorization, and never a pathway a skill builds toward or falls back to on its own.
 
 **The `/haiku-split` dynamic-mode exception (narrow, user-approved).** `/haiku-split execute-plan`,
-`/haiku-split plan-feature`, `/haiku-split kevin` and `/haiku-split map-codebase` may launch Haiku
+`/haiku-split kevin` and `/haiku-split map-codebase` may launch Haiku
 segments (`claude-haiku-4-5-20251001`), and only for the delegation points those skills' own
 `## Haiku delegation (via /haiku-split)` sections name: micro-task code implementation for
-`execute-plan`; ADO fetch, map dossier and roadmap upsert for `plan-feature`; browser driving of
+`execute-plan`; browser driving of
 briefed flows for `kevin`; domain map drafts and doc digests for `map-codebase` (never publishing
-or `--verify`). Every launch (each milestone batch, each correction round, each plan-feature
-batch, each kevin or map-codebase batch) needs the user's own confirmation, and a resume is a new
+or `--verify`). Every launch (each milestone batch, each correction round, each kevin or map-codebase batch) needs the user's own confirmation, and a resume is a new
 run. The main session still does all design, scoring, grading, verification, ledger, git and `cleanup-crew` work,
 and a failed piece is fixed by the main session, never escalated. Plain `/execute-plan`,
 `/plan-feature`, `/kevin` and `/map-codebase`, `test-feature` and `code-review` stay no-subagent;

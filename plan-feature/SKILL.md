@@ -1,7 +1,7 @@
 ---
 name: plan-feature
 model: sonnet
-description: Turn an Azure DevOps ticket or description into a three-tier plan with File Impact Manifests, scored effort, milestones and pauses; writes only the plan. Use for /plan-feature.
+description: Turn an Azure DevOps ticket or description into a two-tier plan (quick fix vs restructure) with a File Impact Manifest, scored effort, milestones and pauses; writes only the plan. Use for /plan-feature.
 argument-hint: '[--ado <id> | "<description>"]'
 disable-model-invocation: false
 allowed-tools: Bash, Read, Write, Glob, Grep, AskUserQuestion, EnterPlanMode, ExitPlanMode, Skill
@@ -25,11 +25,10 @@ Artifact paths, repo resolution, `<Name>` derivation and cost discipline come fr
 
 Accept **either** an ADO work item or a written description.
 
-**Default to asking.** Everywhere below that says "ask" is a floor, not a ceiling — if anything
-about scope, intent, acceptance criteria, constraints, or tradeoffs between approaches is genuinely
-open, ask about it rather than picking a reasonable-looking default. A plan built on a silent
-assumption is wrong in a way that's expensive to discover later; a clarifying question costs a
-few seconds. When in doubt, ask one more question than feels strictly necessary.
+**Ask, don't assume.** If scope, intent, acceptance criteria, constraints or a tradeoff between
+approaches is genuinely open, ask — a plan built on a silent assumption is expensive to fix later.
+Batch the questions into as few `AskUserQuestion` rounds as possible and stop once no remaining
+answer would change the design.
 
 ### Feature classification (ask first)
 
@@ -89,12 +88,11 @@ the biggest ambiguity if smaller ones remain.
 
 Once the request is unambiguous — the empty-ticket rule and the vague-description rule above are
 satisfied, not worked around — score it using the feature-level rubric in
-`~/.claude/skills/_shared/complexity-scoring.md`. Show the breakdown before moving to map
-contextualisation.
+`~/.claude/skills/_shared/complexity-scoring.md`. State the score and the required model tier in
+one line; don't print the breakdown.
 
 The score fixes which model this design must run under. `plan-feature` never dispatches
-subagents at any score (the Haiku delegation below never touches design) — this gate is purely
-about the interactive session's own model. Look the
+subagents at any score — this gate is purely about the interactive session's own model. Look the
 required tier up deterministically rather than re-reading the table by eye:
 
 ```bash
@@ -111,10 +109,8 @@ so `/execute-plan` and any later reviewer can see it.
 
 ## 2 — Map contextualisation
 
-**Call `EnterPlanMode` before anything else in this step** (the only exception: the two Haiku
-batches in `## Haiku delegation (via /haiku-split)` below, which must finish first because plan
-mode forbids writes). `plan-feature` always designs under
-plan mode — the exploration below and the three-tier design in step 3 are exactly the
+**Call `EnterPlanMode` before anything else in this step.** `plan-feature` always designs under
+plan mode — the exploration below and the two-tier design in step 3 are exactly the
 "explore, then design an approach for approval" work plan mode exists for, and `/execute-plan`'s
 own gate already assumes it was used (it refuses to run while plan mode is still active,
 un-approved). If the user declines to enter plan mode, stop and explain that this pipeline stage
@@ -163,28 +159,37 @@ For a UI-touching feature, invoke the `ui-ux-pro-max` skill (`Skill` tool) with 
 description, target stack, and any existing style/brand constraints from the repo's docs. Ask it
 for a **Design Direction**, not a mockup: the style, color palette, typography, and key component
 patterns this feature should follow, in a short paragraph plus a bullet list — a few sentences,
-not a full spec. This keeps Tier 1 and Tier 2 (Section 3) building against the same visual
-direction instead of each tier improvising separately.
+not a full spec. This keeps whichever tier is chosen (Section 3) building against one visual
+direction.
 
 Record the result in the plan as `## Design Direction`, placed after the header lines and before
-Tier 1. Omit the heading entirely for a non-UI feature — its absence tells `/execute-plan` there's
-nothing to carry into task briefs.
+the tier comparison. Omit the heading entirely for a non-UI feature — its absence tells
+`/execute-plan` there's nothing to carry into task briefs.
 
-## 3 — Three-tier design engine
+## 3 — Two-tier design engine
 
-Produce exactly three tiers.
+Produce exactly two tiers. They are **scope levels**, not two full plans: size both at summary
+depth, let the user pick, then design only the chosen one in full.
 
-| Tier | Depth | Content |
+| Tier | Intent | Content |
 |---|---|---|
-| **1 — Status Quo** | Full | Implement using the architectural standards and patterns already present in the project. Do not optimize. Do not refactor. The only permitted additions are mandatory vulnerability and security checks. |
-| **2 — Localized Optimization** | Full | Builds on tier 1, optimising **only** the files this feature flow touches. Mandate best practices and computationally efficient data retrieval and processing. Require unit tests written specifically to prove the efficiency claim, as rows in an existing test where one covers the unit. If a required optimisation breaks standard operating bounds, state the roadblock plainly and ask for explicit approval before assuming it. |
-| **3 — Global Upgrade** | **Sketch** | Prose summary only: what an unbounded rewrite would change — dependency upgrades, surrounding refactors, paradigm shifts — and why it might be worth it. Give an affected-area summary, not a file list. Expand to full depth only if the user asks. |
+| **1 — Status Quo** | Quick fix, minimal change | Implement using the architectural standards and patterns already present in the project. Do not optimize. Do not refactor. The only permitted additions are mandatory vulnerability and security checks. |
+| **2 — Localized Optimization** | Restructure for performance, and fix or create the feature | Builds on tier 1, restructuring and optimising **only** the files this feature flow touches. Mandate best practices and computationally efficient data retrieval and processing. Require unit tests written specifically to prove the efficiency claim, as rows in an existing test where one covers the unit. If a required optimisation breaks standard operating bounds, state the roadblock plainly and ask for explicit approval before assuming it. |
 
-### File Impact Manifest
+A full rewrite of the feature is out of scope for this skill. If neither tier fits, say so and ask
+the user how to proceed rather than inventing a third tier.
 
-Tiers 1 and 2 each carry an **exhaustive** list of every file created, modified, or deleted, one
-line of reasoning per file. **The Repo column is mandatory** — single-repo plans repeat one value,
-which costs nothing and means `/execute-plan` never has to guess:
+### Tier comparison (before the user chooses)
+
+For each tier give only: one-line scope, estimated file count with representative paths, effort
+band (below), and the headline risk. No manifest and no milestones yet.
+
+### File Impact Manifest (chosen tier only)
+
+After the user picks a tier, the chosen tier carries an **exhaustive** list of every file created,
+modified, or deleted, one line of reasoning per file. **The Repo column is mandatory** —
+single-repo plans repeat one value, which costs nothing and means `/execute-plan` never has to
+guess:
 
 ```
 | Repo | Action | File | Why |
@@ -197,17 +202,15 @@ which costs nothing and means `/execute-plan` never has to guess:
 Paths are **repo-relative**, with the repo named in its own column — never a container-relative
 path glued onto the front.
 
-Tier 3 gets an affected-area summary instead, naming the repos involved.
-
 ### Scoring
 
 This is separate from the feature-level complexity score computed at ingestion — that one sized
-the *design* work; this one sizes *implementation* per tier, now that tiers exist.
+the *design* work; this one sizes *implementation*.
 
-Score every tier on all of these:
+Both tiers get an **effort band** in the comparison; the chosen tier also gets a point figure
+inside its band and its **reusable existing utilities** (with file paths). Risks are consolidated
+in Contingency (Section 5), not scored per tier.
 
-- **Complexity:** 1–5.
-- **Estimated files created/modified:** a count plus representative paths.
 - **Estimated token effort** — Claude Code's execution effort, **never the user's wall-clock
   time**. Pick a band, then give a point figure inside it:
   - **S (~5–15k):** 1–2 files, a localized edit following an existing pattern, tests added as
@@ -217,13 +220,11 @@ Score every tier on all of these:
   - **L (~40–100k):** 7+ files or a new subsystem, cross-cutting changes, tests sized by the
     number of distinct branches, not the number of files.
   - **XL (>100k):** architectural change or migration — flag it for a follow-up split.
-  The band makes two tiers comparable; the figure is your best guess inside it.
-- **Risks and unknowns.**
-- **Reusable existing utilities** to lean on, with their file paths.
+  The band makes the two tiers comparable; the figure is your best guess inside it.
 
 ## 4 — Milestones and hard pauses
 
-Every tier decomposes into sequential milestones. Each milestone is a **functional, testable
+The chosen tier decomposes into sequential milestones. Each milestone is a **functional, testable
 increment** — not "write the model layer", but "the endpoint accepts a barcode and returns 202".
 
 **Each milestone names the repos it touches.** A milestone spanning repos must also state its
@@ -259,9 +260,9 @@ single note in Contingency (Section 5) instead.
 
 Close the plan with:
 
-- **Consolidated risks** for the selected tier.
-- **Fallback approaches**, drawn from the tiers not chosen, to fall back to if the primary
-  approach hits a blocker mid-execution.
+- **Consolidated risks and unknowns** for the chosen tier.
+- **Fallback approach:** the tier not chosen (from the comparison), plus any narrower fallback, to
+  use if the primary approach hits a blocker mid-execution.
 - **Validation gate** to run before the work is considered done: branch pseudo-build → runtime
   tests → `/code-review` → `/test-feature`. Proceed to merge only if all are clean.
 - **Future roadmap items** get a **Design checkpoint** note here instead of the milestones'
@@ -284,15 +285,19 @@ State the feature classification in a `**Classification:**` line directly under 
 
 Include the ADO work item ID and title when there is one.
 
-Present the three tiers in a compact comparison, recommend the best-value tier first, then use
-`AskUserQuestion` to let the user choose. This happens **inside plan mode**, alongside the usual
-exploration and design work — it's the "clarify approaches" use of `AskUserQuestion` plan mode
-expects, not a substitute for the approval step below. Record the choice by appending ` (chosen)`
-to that tier's own `## Tier <N>` heading — e.g. `## Tier 2 — Localized Optimization (chosen)` —
-the literal, parseable marker `/execute-plan` reads to know which tier's milestones to execute, and
-`/cleanup-crew`'s plan-pruning step (`tooling/lib/plan-pruning.mjs`) reads back later to know which
-milestones a finished plan needs `APPROVED` lines for before it's safe to delete. Nothing else in
-the plan marks the choice — don't also write a separate "chosen tier" line elsewhere.
+Present the two tiers in the compact comparison from Section 3, recommend the best-value tier
+first, then use `AskUserQuestion` to let the user choose. This happens **inside plan mode**,
+alongside the usual exploration and design work — it's the "clarify approaches" use of
+`AskUserQuestion` plan mode expects, not a substitute for the approval step below. Record the
+choice by appending ` (chosen)` to that tier's own `## Tier <N>` heading — e.g.
+`## Tier 2 — Localized Optimization (chosen)` — the literal, parseable marker `/execute-plan`
+reads to know which tier's milestones to execute, and `/cleanup-crew`'s plan-pruning step
+(`tooling/lib/plan-pruning.mjs`) reads back later to know which milestones a finished plan needs
+`APPROVED` lines for before it's safe to delete. Nothing else in the plan marks the choice —
+don't also write a separate "chosen tier" line elsewhere.
+
+The plan file contains the **comparison table plus only the chosen tier in full**; the unchosen
+tier lives in the comparison and in Contingency as the fallback.
 
 ### Approval and write
 
@@ -316,55 +321,30 @@ Required headings, because `/execute-plan` parses them (`## Design Direction` on
 
 ```
 ## Design Direction
-## Tier 1 — Status Quo
+## Tier Comparison
+## Tier <N> — <name> (chosen)
 ### File Impact Manifest
 ### Milestones
-## Tier 2 — Localized Optimization
-### File Impact Manifest
-### Milestones
-## Tier 3 — Global Upgrade (sketch)
 ## Contingency
 ```
-
-## Haiku delegation (via /haiku-split)
-
-Applies **only** when launched as `/haiku-split plan-feature [--args "..."]`; plain `/plan-feature`
-ignores it and never delegates. Then read `plan-feature/haiku.md` (next to this file) before §1 and
-follow it: Haiku may only fetch the ADO ticket, copy the map dossier verbatim and upsert the roadmap
-row; classification, scoring, design, every question, `ExitPlanMode` and the plan file stay with you.
 
 ## Common mistakes
 
 - Editing source "while you're in there". This skill plans; `/execute-plan` builds.
-- Proceeding on a ticket title when the ticket has no written spec.
-- Scoring the ingestion complexity before resolving ambiguity, instead of after.
-- Proceeding on a lower-tier model at High complexity because the current model "seems fine" —
-  ask the user to switch, don't decide it's unnecessary yourself.
-- Skipping `EnterPlanMode`, or designing outside it, because the request "seems simple enough".
-- Writing the `FEATURE_PLAN_<Name>.md` artifact before an `ExitPlanMode` round was approved.
-- Settling for the first plausible reading of an ambiguous request instead of asking — see the
-  ingestion principle above.
-- Scanning source because the maps were missing, instead of offering `/map-codebase`.
+- Proceeding on a ticket title with no written spec, or on a lower model tier at High complexity.
+- Skipping `EnterPlanMode`, or writing the plan before an `ExitPlanMode` round was approved.
+- Scanning source because maps were missing, instead of offering `/map-codebase`; or trusting a
+  map over the repo's own `CLAUDE.md` / `ONBOARDING.md`.
+- A File Impact Manifest that says "and related files", or milestones that are layers rather than
+  testable increments.
+- Writing a full manifest and milestones for both tiers instead of only the chosen one.
 - Quoting the user's wall-clock time instead of Claude Code's execution effort.
-- A File Impact Manifest that says "and related files" — it must be exhaustive.
-- Milestones that are layers rather than testable increments.
-- Expanding tier 3 to full depth unasked.
-- Writing to ADO. Ingestion is GET-only.
-- **Planning a contract change in one repo and forgetting the consumer.** If the change crosses a
-  generated client, shared DTO, queue message shape or route name, the other repo is in scope.
-- **Omitting the Repo column** because the feature "is obviously all in one repo".
-- Asserting a simultaneous deploy when the repos ship separately.
-- Trusting a map over the repo's own `CLAUDE.md` / `ONBOARDING.md`.
-- Skipping the standalone-vs-roadmap classification question because the request "obviously"
-  is one or the other.
-- Keeping the per-milestone HARD STOP on a future roadmap item instead of the single Design
-  checkpoint note.
-- Writing a roadmap item's plan without registering it in `.claude/roadmap.md`.
-- Running the design step (2b) on a backend-only feature with no UI surface.
-- Skipping the design step on a feature that adds or changes UI, then letting Tier 1 and Tier 2
-  each invent their own look.
-- Asking `ui-ux-pro-max` for a full mockup instead of a compact Design Direction — it's meant to
-  fit in a paragraph plus bullets, not become its own deliverable.
+- **Planning a contract change in one repo and forgetting the consumer** (generated client, shared
+  DTO, queue message shape, route name), omitting the Repo column, or asserting a simultaneous
+  deploy when the repos ship separately.
+- Writing a roadmap item's plan without registering it in `.claude/roadmap.md`, or keeping the
+  per-milestone HARD STOP on a future item instead of the single Design checkpoint note.
+- Running design direction on a backend-only feature, or asking `ui-ux-pro-max` for a full mockup.
 
 ## Next step
 
