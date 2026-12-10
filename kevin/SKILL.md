@@ -107,6 +107,10 @@ already counts the domains, so check the floor there in the same breath as namin
 a hard gate, same as every other row in this table: no silently running an `--e2e` pass over five
 domains on Sonnet because the count "felt close enough."
 
+**Advisor enabled** (an `advisor` tool is callable — `_shared/session-rules.md` §1): skip the
+switch ask below, including the split-execution offer; call `advisor` before the grading and note
+`model gate: advisor active` in the report header.
+
 Check the required tier against the model actually powering this session. If it falls short, tell
 the user and ask them to switch (`/model`) before proceeding, and wait — don't run an `--e2e` pass
 or grade a High-complexity plan under a lower tier "just this once." If they explicitly choose to
@@ -139,6 +143,10 @@ the first that is actually available:
    console and network output to numbered files, so none of that bulk enters context. Selectors are
    Playwright selectors (`text=Save`, `role=button[name="Save"]`, CSS); a snapshot is an
    accessibility-tree YAML file with no element ids, so act by text, role or selector.
+Playwright is the automation surface for every flow Kevin drives; the fallback ask below also
+follows `_shared/session-rules.md` §2 (state what failed, name the alternatives, wait for the
+choice, record `automation:` in the report header).
+
 **Chrome control is a last resort, never a peer.** Use the two surfaces below only when (a) the
 Playwright runner was installed and tried (`start`, `open`) and still fails, or (b) the target needs
 the user's real logged-in Chrome session (SSO, an extension) that Playwright cannot reach. Either

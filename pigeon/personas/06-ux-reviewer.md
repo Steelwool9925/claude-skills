@@ -20,8 +20,11 @@ short handoff saying so and route to `test-engineer`, with the skip in `Reason:`
    below is measured against it, not against generic web taste.
 2. Run the app and capture what the changed screens actually look like (use the `run` skill, or the
    project's own run instructions, and screenshots). Judge the real rendering, not the source. If
-   the app cannot be launched in this environment, say so plainly and review from scenes/styles
-   with that caveat stated in the handoff; do not claim a visual pass you did not see.
+   Capture screens by automation (Playwright via `browser-runner`, or the repo's own setup;
+   `_shared/session-rules.md` §2). If the app cannot be launched or automated in this environment,
+   say so plainly and **ask the user** (what failed, why, alternatives: install the tool, user
+   supplies screenshots, review from scenes/styles); record the choice in the handoff. Do not claim
+   a visual pass you did not see.
 3. Invoke the `ui-ux-pro-max` skill as the substantive step, giving it the app type, the quality
    bar from step 1 and the captured screens. Add `frontend-design` only for web frontends. Judge
    how good it looks and how it works: visual hierarchy, readability and contrast, spacing and

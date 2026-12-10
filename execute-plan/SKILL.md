@@ -103,7 +103,9 @@ does two things:
 - **Sets verification rigor** (§3): a higher score gets a slower, more skeptical read of its own
   diff before you move on, the same way a large diff always does regardless of score.
 - **Flags a session-model gap.** A task scoring 8-10 is exactly the kind of task the pipeline used
-  to reserve for the controller alone (never a capped subagent) — if the session is not currently
+  to reserve for the controller alone (never a capped subagent) — if the `advisor` tool is enabled,
+  do not ask: call `advisor` before implementing the task and put `advisor` on its ledger line
+  (`_shared/session-rules.md` §1). Otherwise, if the session is not currently
   running at Opus tier, tell the user the score and ask whether to switch before implementing it,
   the same gate `plan-feature` applies at design time. Proceeding anyway on a lower tier is the
   user's call to make explicitly, not yours to default into.
@@ -142,6 +144,9 @@ changed. A test earns its place by covering a line or branch nothing else covers
 plan acceptance criterion. Apply this to every test you write or touch, in every task. Browser/UI
 tests use Playwright in the repo's stack (Microsoft.Playwright for .NET, `@playwright/test` for
 JS/TS), extending an existing setup first; Chrome MCPs are last resort only (`kevin/SKILL.md` §1).
+Every verification in §3 and §3b is automated wherever a framework can do it (unit runner,
+Playwright for UI/E2E/API); a check that cannot be automated is raised to the user with named
+alternatives, never silently done by reading (`_shared/session-rules.md` §2).
 
 **Before writing a test, in this order:**
 
@@ -174,7 +179,8 @@ files the task changed, before and after adding tests.
   (both via `node ~/.claude/skills/tooling/cli.mjs <module>.<export> '[args]'`). Never read the raw
   report or the command's full output; grep the out file for a failing line.
 - If no coverage tool is configured, tell the user, write `cov=n/a` on the `TESTS` line, and map
-  each branch of the changed code to its test by hand instead. Do not install a tool unasked.
+  each branch of the changed code to its test by hand instead. Do not install a tool unasked: ask
+the user, naming the tool as one alternative (`_shared/session-rules.md` §2).
 - Uncovered branches that are unreachable (defensive guards, impossible states) are listed in the
   report, not given contrived tests.
 
@@ -350,7 +356,7 @@ writes code for micro-tasks; everything else, including tests, verification, the
 | Launch a Haiku batch for the next milestone, or a correction round, on the previous confirmation | Every batch is a new run with its own confirmation. |
 | Mark a Haiku micro-task done because its progress line says `DONE` | Read its diff yourself (§3). The line is a claim. |
 | Skip the fresh, skeptical re-read in §3 because you just wrote the diff | That's exactly the diff most likely to get a rubber-stamp. Re-derive intent from the brief before checking the code. |
-| Treat a task scored 8-10 as routine because you implemented it yourself | Tell the user the score; ask whether the session should be running Opus tier before continuing. |
+| Treat a task scored 8-10 as routine because you implemented it yourself | Tell the user the score; with the advisor enabled call `advisor` instead of asking, otherwise ask whether the session should be running Opus tier before continuing. |
 | Add a new test file or test method without checking for an existing one to extend | §3b step 1. Extend or parameterize first; new tests are the last resort. |
 | Keep a test because "more coverage can't hurt" | A test that adds no line or branch coverage and covers no plan case is deleted or merged. |
 | Write a test that only verifies a mock call, restates the code, or asserts nothing | Rejected under §3b. Assert observable behaviour. |

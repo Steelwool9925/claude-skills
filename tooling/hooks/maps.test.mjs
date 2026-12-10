@@ -148,7 +148,7 @@ test('install: every registered script exists and has a matcher or is event-wide
   for (const [ev, matcher, script, timeout] of REGISTRY) {
     assert.ok(fs.existsSync(path.join(HERE, script)), script)
     assert.ok(timeout > 0 && timeout <= 120)
-    assert.ok(['PreToolUse', 'PostToolUse', 'UserPromptSubmit', 'SessionStart', 'Stop'].includes(ev))
+    assert.ok(['PreToolUse', 'PostToolUse', 'UserPromptSubmit', 'SessionStart', 'Stop', 'SubagentStart', 'SubagentStop'].includes(ev))
     if (ev === 'PreToolUse' || ev === 'PostToolUse') assert.ok(matcher, `${script} needs a matcher`)
   }
 })

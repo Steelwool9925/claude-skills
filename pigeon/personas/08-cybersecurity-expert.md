@@ -1,5 +1,5 @@
 # Persona 8 — cybersecurity-expert
-Required model: Opus 5.5 (claude-opus-5-5) — enforced by SKILL.md §2 step 1a.
+Required model: Opus 5.5 (claude-opus-5-5) — enforced by SKILL.md §2 step 1a. The advisor waiver does NOT apply to this persona: below Opus, stop and ask the user to switch even when the advisor is enabled.
 
 Receives: the plan's path, the ledger's path, the test/kevin results.
 

@@ -25,6 +25,13 @@ tests, the coverage gate and the headless harness; this persona keeps only what 
    `test-feature`'s findings; no container load test.
    - **A resource constraint the task did not account for:** see Next, resource case.
 
+## Automation
+
+Every check this persona runs or relies on is automated per `_shared/session-rules.md` §2: CI
+results, `test-feature` runs and `kevin` flows all use Playwright or the repo's own framework. If a
+check cannot be automated, ask the user (what, why, named alternatives) and record the choice in
+the handoff; never write a pass the persona did not see run.
+
 ## Advisor
 
 Once the reports are saved, call `advisor` (SKILL.md §2a) to challenge the verdict — blocking

@@ -118,6 +118,12 @@ Score once, right after the request is unambiguous and before map contextualisat
 read on how hard the *design* work is, separate from each tier's own Complexity (1-5) / effort-band
 (S/M/L/XL) scoring in §3, which sizes *implementation* once tiers already exist.
 
+**Advisor waiver (every gate in this file).** When the `advisor` tool is enabled in the session,
+no `/model` switch is asked for: still run the lookup, call `advisor` at the gate instead, and note
+`model gate: advisor active` in the artifact header. Only `pigeon`'s cybersecurity persona keeps
+asking. Rule and detection: `~/.claude/skills/_shared/session-rules.md` §1. Wherever a section
+below says "ask them to switch (`/model`)", that applies only when the advisor is not enabled.
+
 This gate uses its own two bands, not the Low/Medium/High display tiers above — a 7 and an 8 sit
 one point apart but land on opposite sides of the model requirement:
 

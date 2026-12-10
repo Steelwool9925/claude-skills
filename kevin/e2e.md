@@ -14,6 +14,8 @@ still apply, applied per-flow below.
   is a large, multi-domain spend — the same escalation checkpoint `pipeline-contract.md`'s
   cost-discipline section requires before any multi-x jump. Naming only the domain/flow count and
   leaving out the per-domain critique understates what's actually being approved.
+- With the `advisor` tool enabled the floor and the split-execution offer below are skipped
+  (`_shared/session-rules.md` §1): call `advisor` before the cross-domain synthesis instead.
 - State the required model floor from §0b in the same breath — `--e2e` needs at least Sonnet 5,
   Opus 5 **required** (not just recommended) past ~5 domains. If the session is below the floor for
   the domain count just counted, stop here and ask the user to switch (`/model`) before continuing.

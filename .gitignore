@@ -6,3 +6,4 @@ __pycache__/
 .claude/plans/
 .claude/reports/
 .claude/roadmap.md
+changes.md

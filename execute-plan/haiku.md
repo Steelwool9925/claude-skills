@@ -10,7 +10,7 @@ this skill in its dynamic mode: you work every step below yourself, in order, an
 implementation of micro-tasks goes to Haiku (`claude-haiku-4-5-20251001`).
 
 **What stays with you, unchanged:** §0 gate, §1 budget guard, §2 decompose and score (including
-the Opus ask for scores 8-10), §3 verification, §4 regression, §5 ledger, §6 branches and the
+the Opus ask for scores 8-10 (replaced by an `advisor` call when the advisor is enabled)), §3 verification, §4 regression, §5 ledger, §6 branches and the
 milestone hard stop, §7 finish, and §8 including `test-feature` and `kevin` (a segment cannot
 invoke skills), and §6b cleanup-crew. Branch creation and every state-changing git command are
 yours; Haiku never runs them.
