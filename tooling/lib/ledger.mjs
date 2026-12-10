@@ -7,12 +7,12 @@ import fs from 'node:fs'
 const STATUSES = ['DONE', 'DONE_WITH_CONCERNS', 'BLOCKED', 'NEEDS_CONTEXT', 'PASS', 'FAIL']
 
 /** Builds a STAT line. Throws on a missing field or unknown status rather than writing a line a later parse would drop. */
-export function statLine ({ task, score, repo, round = 1, status, tokens, by }) {
-  for (const [k, v] of Object.entries({ task, score, repo, status, tokens })) {
+export function statLine ({ task, repo, round = 1, status, tokens, by }) {
+  for (const [k, v] of Object.entries({ task, repo, status, tokens })) {
     if (v === undefined || v === null || v === '') throw new Error(`statLine: missing ${k}`)
   }
   if (!STATUSES.includes(status)) throw new Error(`statLine: unknown status ${status}`)
-  return `STAT | task=${task} | score=${score} | repo=${repo} | round=${round} | status=${status} | tokens=${tokens}${by ? ` | by=${by}` : ''}`
+  return `STAT | task=${task} | repo=${repo} | round=${round} | status=${status} | tokens=${tokens}${by ? ` | by=${by}` : ''}`
 }
 
 export const approvedLine = milestone => `APPROVED | milestone=${milestone} | by=user`

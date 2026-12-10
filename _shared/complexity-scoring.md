@@ -7,14 +7,13 @@ It complements `pipeline-contract.md`, not replaces it.
 **No pipeline skill ever spawns a subagent** (the one narrow exception, `/haiku-split` dynamic
 mode, is in `pipeline-contract.md`). Every score below feeds a recommendation on which model the
 interactive session itself should be running as, or how much verification rigor a task deserves —
-never a dispatch tier. Under `/haiku-split execute-plan` a higher task score means a finer split
-into Haiku micro-tasks and a slower main-session verification; it never routes a task to a model.
+never a dispatch tier.
 
 The rubric is used at two different grains:
 
 - **Feature-level** (`plan-feature`, at ingestion) — how hard is *this whole request* to design?
   Feeds a recommendation on which interactive model the planning work should run under.
-- **Task-level** (`execute-plan`, at decompose) — how hard is *this one atomic task* to implement?
+- **Task-level** (no skill uses this grain any more; `execute-plan` gates once per milestone on the plan's feature-level score) — how hard is *this one atomic task* to implement?
   Feeds how much verification rigor it gets, and whether to flag that the session should be
   running a stronger model before implementing it.
 
@@ -134,6 +133,10 @@ proceed anyway, note in the plan that it was designed below the required tier.
 
 ## Task-level use (execute-plan, at decompose)
 
+> **Retired: no skill uses this grain any more.** `execute-plan` no longer scores tasks; it gates once per
+> milestone on the plan's feature-level score (advisor at 8+). The table below and the
+> `taskLevel` gate are kept only for reference.
+
 Score each atomic task against its own brief (not the whole milestone), using the same four
 factors. `execute-plan` never dispatches — it implements and verifies every task itself, in the
 session — so the score feeds two things instead of a dispatch tier:
@@ -143,9 +146,6 @@ session — so the score feeds two things instead of a dispatch tier:
 | 1-3 | Mechanical; verify with a normal-pace read (§3's verification pass, unchanged in depth). |
 | 4-7 | Real judgment involved; verify a little more slowly, re-deriving intent from the brief before checking the diff. |
 | 8-10 | This is exactly the difficulty band the pipeline used to reserve for the controller alone, never a capped subagent — before implementing it, tell the user the score and ask whether the session should be running Opus 5 tier, the same gate `plan-feature` applies at design time. |
-
-Record the score on the task's ledger line (`score=<n>`) so a resumed run and any later review can
-see how much scrutiny a task got without re-deriving the judgment call.
 
 ## Grading-level use (test-feature, kevin)
 

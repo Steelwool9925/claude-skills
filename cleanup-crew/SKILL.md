@@ -77,14 +77,10 @@ user types 'Approve' at a milestone hard stop and the `APPROVED` ledger line is 
 passes the milestone number and whether it is the first on this branch. Telegraphing, hard pauses
 and guardrails apply unchanged; only the step list differs.
 
-**First milestone on the branch — the full run, with one adaptation.** `/execute-plan` §6 has
-already put the work on a feature branch, and `createBranch` fails on a name that exists. So if
-the current branch is not the base branch, **HARD PAUSE** (`AskUserQuestion`) before step 1:
-"Work is already on `<current>`. Stay on it (recommended), or stash and re-branch off base?"
-
-- **Stay** — skip steps 1–4. Step 7 commits and pushes `<current>`.
-- **Re-branch** — steps 1–4 as written; the new name must differ from `<current>`, which is left
-  untouched.
+**First milestone on the branch — stay, never ask.** `/execute-plan` §6 has already put the work
+on a feature branch, and `createBranch` fails on a name that exists. So if the current branch is
+not the base branch, **stay on it**: no stash, no re-branch, no question. Skip steps 1–4; step 7
+commits and pushes `<current>`.
 
 On the base branch (or no isolation yet), steps 1–4 run as written. Then steps 0 and 5–7.
 
