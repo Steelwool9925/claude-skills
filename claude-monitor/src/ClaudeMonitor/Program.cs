@@ -31,7 +31,7 @@ var orchestrator = new Orchestrator(
     () => registry.Load(IsAlive),
     path => File.Exists(path) ? new FileInfo(path).Length : 0,
     new OrchestratorOptions(!opt.Live, opt.ConfirmTimeout, TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(1),
-        PostModelSwitchDelay: TimeSpan.FromSeconds(5), WriteNowConfirm: TimeSpan.FromSeconds(30)),
+        PostModelSwitchDelay: TimeSpan.FromSeconds(5), WriteNowConfirm: TimeSpan.FromSeconds(10)),
     switches,
     TranscriptProbe.HasTextSince);
 
