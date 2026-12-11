@@ -11,6 +11,11 @@ public class ClearPromptTests
     [InlineData("When the run is finished, tell the user to `/clear` before the next task.")]
     [InlineData("Handoff written.\n\nNext step: type /clear, then read the handoff.")]
     [InlineData("RUN /CLEAR now")]
+    [InlineData("Run /clear.")]
+    [InlineData("## Next steps\n- Resume from the handoff.\n\nRun /clear.")]
+    [InlineData("Handoff valid. Say exactly this line and nothing else: Run /clear.")]
+    [InlineData("Handoff written.\n\nRun `/clear`.")]
+    [InlineData("Done. Then type /clear so the next session reads the handoff.")]
     public void Real_prompts_match(string text) => Assert.True(ClearPrompt.Asks(text));
 
     [Theory]
@@ -21,6 +26,16 @@ public class ClearPromptTests
     [InlineData("Does section 1 look right, and should I carry on?")]
     [InlineData("Use the clear button.")]
     [InlineData("See C:\\tools\\clear for details.")]
+    [InlineData("- **\"Run /clear.\" dictated exactly once:** passes.")]
+    [InlineData("The 'Run /clear.' line was relayed once.")]
+    [InlineData("The \u201CRun /clear.\u201D line was relayed once.")]
+    [InlineData("The closing line `Run /clear` appears once.")]
+    [InlineData("Tell me what you want next, or type `/clear` by itself.")]
+    [InlineData("A typed /clear on its own is allowed.")]
+    [InlineData("- The hook dictates \"Run /clear.\" once, then stays silent.")]
+    [InlineData("Quoted closing line: \"Run /clear.\"")]
+    [InlineData("Below the threshold, /clear is free; nobody mentions it.")]
+    [InlineData("The monitor sends /clear after the hook fires.")]
     public void Discussion_and_negations_do_not_match(string text) => Assert.False(ClearPrompt.Asks(text));
 
     [Fact]

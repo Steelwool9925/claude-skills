@@ -18,7 +18,29 @@ public static class HandoffResolver
         return false;
     }
 
-    public static string? Resolve(string message, string cwd, DateTimeOffset sessionStart)
+    // Claude's project-folder naming: every non-alphanumeric character becomes '-', trailing separators dropped.
+    public static string ProjectSlug(string cwd)
+    {
+        var trimmed = cwd.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        return new string(trimmed.Select(c => char.IsAsciiLetterOrDigit(c) ? c : '-').ToArray());
+    }
+
+    static string DefaultHomeHandoffDir() =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "handoff");
+
+    // Handoffs are sometimes written to ~/.claude/handoff/<slug>.md or <slug>--<suffix>.md instead of the project folder.
+    static IEnumerable<string> HomeCandidates(string homeDir, string slug)
+    {
+        if (!Directory.Exists(homeDir)) return Enumerable.Empty<string>();
+        return Directory.EnumerateFiles(homeDir, "*.md").Where(f =>
+        {
+            var n = Path.GetFileName(f);
+            return n.Equals(slug + ".md", StringComparison.OrdinalIgnoreCase)
+                || (n.StartsWith(slug + "--", StringComparison.OrdinalIgnoreCase) && n.EndsWith(".md", StringComparison.OrdinalIgnoreCase));
+        });
+    }
+
+    public static string? Resolve(string message, string cwd, DateTimeOffset sessionStart, string? homeHandoffDir = null)
     {
         var candidates = Backticked.Matches(message).Select(m => m.Groups[1].Value)
             .Concat(Abs.Matches(message).Select(m => m.Value))
@@ -30,8 +52,9 @@ public static class HandoffResolver
         }
 
         var dir = Path.Combine(cwd, ".claude", "handoff");
-        if (!Directory.Exists(dir)) return null;
-        return Directory.EnumerateFiles(dir, "*.md")
+        var projectFiles = Directory.Exists(dir) ? Directory.EnumerateFiles(dir, "*.md") : Enumerable.Empty<string>();
+        var homeFiles = HomeCandidates(homeHandoffDir ?? DefaultHomeHandoffDir(), ProjectSlug(cwd));
+        return projectFiles.Concat(homeFiles)
             .Where(f => !Path.GetFileName(f).Equals("LEDGER.md", StringComparison.OrdinalIgnoreCase))
             .Where(f => File.GetLastWriteTimeUtc(f) > sessionStart.UtcDateTime)
             .OrderByDescending(File.GetLastWriteTimeUtc)

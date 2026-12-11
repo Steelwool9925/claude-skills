@@ -4,15 +4,17 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { evaluate as evaluateRaw, assess, isMutation, projectRoot, message, mainWriteViolation, thresholdHit } from './handoff-required.mjs'
+import { evaluate as evaluateRaw, assess, isMutation, projectRoot, message, switchAllowed, thresholdHit } from './handoff-required.mjs'
 import { loadConfig, readState } from './lib.mjs'
 
 process.env.CLAUDE_HOOKS_STATE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'hook-state-req-'))
 delete process.env.CLAUDE_HANDOFF_SKIP
-const cfg = loadConfig().handoff
+const realCfg = loadConfig().handoff
+// Legacy tests run with the model switch off (the handoff is simply written on the current model); the switch tests pass realCfg.
+const cfg = { ...realCfg, switchModel: undefined }
 // The hook only acts once the ~200k threshold flag is set. Tests default to "threshold hit"; override per call or flip thrOn.
 let thrOn = true
-const evaluate = (input, now, fsx, c, thr = () => thrOn) => evaluateRaw(input, now, fsx, c, thr)
+const evaluate = (input, now, fsx, c = cfg, thr = () => thrOn) => evaluateRaw(input, now, fsx, c, thr)
 let n = 0
 const sid = () => `req-session-${++n}`
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hook-req-proj-'))
@@ -75,9 +77,8 @@ test('required: Stop blocks until valid, every time, even in a read-only session
   assert.match(first.reason, /HANDOFF REQUIRED/)
   assert.match(first.reason, /Pacing/i)
   assert.match(first.reason, /\| p?[^|]*\.md \| Created \|/)
-  assert.match(first.reason, /Haiku subagent/) // the handoff is a Haiku subagent's job
-  assert.match(first.reason, /model "haiku"/)
-  assert.match(first.reason, /\/model haiku/) // fallback: user switches the model
+  assert.match(first.reason, /WHO WRITES IT: you, the main session/) // no subagent any more
+  assert.doesNotMatch(first.reason, /subagent must|Agent tool/)
   assert.equal(evaluate(ev(id, 'Stop'), at(1, 30)).decision, 'block') // still blocked: not "once"
   write('p.md', GOOD, at(2))
   assert.equal(evaluate(ev(id, 'Stop'), at(2, 10)).decision, 'block') // handoff ok, ledger row missing
@@ -174,23 +175,6 @@ test('required: the handoff target is the project folder, found from a subfolder
   assert.match(message(a), /never ~\/\.claude\/handoff/)
 })
 
-test('required: only a Haiku subagent may write the handoff; the main session is denied', () => {
-  const hf = path.join(dir, 'p.md').split(path.sep).join('/')
-  const pre = (id, extra, agent) => ev(id, 'PreToolUse', { ...extra, ...(agent ? { agent_id: 'a1', agent_type: 'general-purpose' } : {}) })
-  const edit = { tool_name: 'Edit', tool_input: { file_path: hf } }
-  const id = sid()
-  const denied = evaluate(pre(id, edit), at(1))
-  assert.equal(denied.hookSpecificOutput.permissionDecision, 'deny')
-  assert.match(denied.hookSpecificOutput.permissionDecisionReason, /Haiku subagent/)
-  assert.equal(evaluate(pre(id, edit, true), at(1)), null) // a subagent call carries agent_id
-  assert.equal(evaluate(pre(id, { tool_name: 'Write', tool_input: { file_path: hf.replace('p.md', 'LEDGER.md') } }), at(1)).hookSpecificOutput.permissionDecision, 'deny')
-  assert.ok(mainWriteViolation({ tool_name: 'Bash', tool_input: { command: 'echo x >> .claude/handoff/LEDGER.md' } }))
-  assert.equal(mainWriteViolation({ tool_name: 'Bash', tool_input: { command: 'ls -l .claude/handoff && tail -2 .claude/handoff/LEDGER.md' } }), null) // reads are fine
-  assert.equal(mainWriteViolation({ tool_name: 'Bash', tool_input: { command: 'cd "x/.claude/handoff" && ls' } }), null)
-  assert.equal(mainWriteViolation({ tool_name: 'Edit', tool_input: { file_path: path.join(root, 'src.js') } }), null) // other files unaffected
-  assert.equal(evaluate(pre(id, edit), at(1), undefined, { ...cfg, mainWrite: true }), null) // user escape
-})
-
 test('required: describe() keeps whitespace readable (regression: /s+/ ate the letter s)', () => {
   const id = sid()
   evaluate(ev(id, 'SessionStart'), at(0))
@@ -199,50 +183,13 @@ test('required: describe() keeps whitespace readable (regression: /s+/ ate the l
   assert.ok(r.includes('cp src/a.js dist/a.js'))
 })
 
-test('required: Stop stays silent while a subagent runs (no block spam), then validates when it stops', () => {
-  clean()
-  const id = sid()
-  evaluate(ev(id, 'SessionStart'), at(0))
-  evaluate(ev(id, 'SubagentStart', { agent_id: 'h1', agent_type: 'general-purpose' }), at(1))
-  for (let i = 0; i < 5; i++) assert.equal(evaluate(ev(id, 'Stop'), at(1, 5 + i * 5)), null) // five Stops while it runs: silent
-  assert.equal(readState(id).blocks || 0, 0) // and none counted toward the failsafe
-  evaluate(ev(id, 'SubagentStop', { agent_id: 'h1' }), at(2))
-  assert.equal(evaluate(ev(id, 'Stop'), at(2, 5)).decision, 'block') // done but handoff still invalid: block again
-  write('p.md', GOOD, at(3))
-  write('LEDGER.md', '| t | p.md | Created | s |\n', at(3, 5))
-  validStop(id, at(3, 10)) // valid: finished
-})
-
-test('required: a stuck subagent stops being waited on after agentWaitMs; several agents are tracked separately', () => {
-  clean()
-  const id = sid()
-  evaluate(ev(id, 'SessionStart'), at(0))
-  evaluate(ev(id, 'SubagentStart', { agent_id: 'a' }), at(1))
-  evaluate(ev(id, 'SubagentStart', { agent_id: 'b' }), at(2))
-  evaluate(ev(id, 'SubagentStop', { agent_id: 'a' }), at(3))
-  assert.equal(evaluate(ev(id, 'Stop'), at(3, 5)), null) // b still running
-  assert.equal(evaluate(ev(id, 'Stop'), at(2 + 4, 59)), null) // 4m59s after b started: still waiting
-  assert.equal(evaluate(ev(id, 'Stop'), at(2 + 5, 1)).decision, 'block') // past 5 min: stuck, block resumes
-})
-
-test('required: SessionStart clears stale subagents; no waiting when nothing runs', () => {
-  clean()
-  const id = sid()
-  evaluate(ev(id, 'SubagentStart', { agent_id: 'old' }), at(0))
-  evaluate(ev(id, 'SessionStart'), at(1))
-  assert.equal(evaluate(ev(id, 'Stop'), at(1, 5)).decision, 'block')
-})
-
-test('required: a compaction or resume SessionStart keeps the running subagent and the edit baseline', () => {
+test('required: a compaction or resume SessionStart keeps the edit baseline', () => {
   for (const source of ['compact', 'resume']) {
     clean()
     const id = sid()
     evaluate(ev(id, 'SessionStart', { source: 'startup' }), at(0))
     evaluate(ev(id, 'PostToolUse', { tool_name: 'Edit', tool_input: { file_path: path.join(root, 'src.js') } }), at(1))
-    evaluate(ev(id, 'SubagentStart', { agent_id: 'writer' }), at(2))
-    evaluate(ev(id, 'SessionStart', { source }), at(3)) // context compacted while the handoff writer runs
-    assert.equal(evaluate(ev(id, 'Stop'), at(3, 10)), null, source) // still waiting for the writer: no block
-    evaluate(ev(id, 'SubagentStop', { agent_id: 'writer' }), at(4))
+    evaluate(ev(id, 'SessionStart', { source }), at(3)) // context compacted mid-session
     const r = evaluate(ev(id, 'Stop'), at(4, 10)).reason
     assert.match(r, /Last counted work: Edit/, source) // baseline kept
     assert.doesNotMatch(r, /1970/, source)
@@ -253,25 +200,6 @@ test('required: a compaction or resume SessionStart keeps the running subagent a
   evaluate(ev(id, 'PostToolUse', { tool_name: 'Edit', tool_input: { file_path: path.join(root, 'src.js') } }), at(1))
   evaluate(ev(id, 'SessionStart', { source: 'clear' }), at(2))
   assert.doesNotMatch(evaluate(ev(id, 'Stop'), at(2, 10)).reason, /Last counted work/)
-})
-
-test('required: the block message keeps /clear out of the subagent; the hook dictates the line once valid', () => {
-  const a = { problems: ['x'], dir: '/d', name: 'p.md', existed: true, row: '| r |', sections: ['s'] }
-  const hit = message(a)
-  assert.match(hit, /context threshold reached/)
-  assert.doesNotMatch(hit, /no-subagent rule/)
-  assert.match(hit, /ONLY a Haiku subagent/)
-  assert.match(hit, /subagent must NOT mention \/clear/)
-  assert.match(hit, /the hook itself will tell you the exact line/)
-  assert.doesNotMatch(hit, /END its final report/)
-  // the refusal text no longer tells anyone to /clear
-  clean()
-  const id = sid()
-  evaluate(ev(id, 'SessionStart'), at(0))
-  evaluate(ev(id, 'PostToolUse', { tool_name: 'Edit', tool_input: { file_path: path.join(root, 'src.js') } }), at(1))
-  const refused = evaluate(ev(id, 'UserPromptSubmit', { prompt: '/clear' }), at(2))
-  assert.doesNotMatch(refused.reason, /then \/clear/)
-  assert.match(refused.reason, /Haiku subagent/)
 })
 
 test('required: thresholdHit reads the per-session flag; the block message follows it', () => {
@@ -302,20 +230,6 @@ test('required: thresholdHit reads the per-session flag; the block message follo
     assert.match(done.reason, /exactly this line and nothing else: Run \/clear\./)
     assert.equal(stop(2, 'C:/t/sess-abc.jsonl'), null) // then never again
   } finally { delete process.env.CLAUDE_HANDOFF_FLAG_DIR }
-})
-
-test('required: the handoff deny ignores commit-message prose but not real writes (same simple command only)', () => {
-  const sh = command => mainWriteViolation({ tool_name: 'Bash', tool_input: { command } })
-  const p = '.claude/handoff'
-  assert.equal(sh(`git commit -m "note about ${p} folder"`), null) // -m prose
-  assert.equal(sh(`git commit -F - <<'EOF'\nmentions ${p}/LEDGER.md\nEOF`), null) // heredoc body
-  assert.equal(sh(`git commit -m x && tail -1 ${p}/LEDGER.md`), null) // read-only mention in another command
-  assert.equal(sh(`ls ${p}; git add -A`), null)
-  assert.ok(sh(`cp x ${p}/y.md`)) // real write
-  assert.ok(sh(`echo hi >> ${p}/LEDGER.md`))
-  assert.ok(sh(`echo hi > "${p}/a.md"`)) // quoted target still caught
-  assert.ok(sh(`cat a | tee ${p}/b.md`))
-  assert.ok(sh(`git status && rm ${p}/old.md`)) // chained, second command writes
 })
 
 test('required: below the threshold nothing is blocked and /clear is free; at the threshold both apply', () => {
@@ -350,9 +264,9 @@ test('required: /handoff below the threshold arms a one-shot block with no clear
     const b = evaluate(ev(id, 'Stop'), at(2))
     assert.equal(b.decision, 'block') // blocks below the threshold
     assert.match(b.reason, /HANDOFF REQUESTED \(manual \/handoff\)/)
-    assert.match(b.reason, /ONLY a Haiku subagent/)
+    assert.match(b.reason, /WHO WRITES IT: you, the main session/)
     assert.doesNotMatch(b.reason, /END its final report/) // no "Run /clear." line
-    assert.match(b.reason, /NOT to say "Run \/clear\."/)
+    assert.match(b.reason, /Do NOT say "Run \/clear\."/)
     assert.equal(evaluate(ev(id, 'UserPromptSubmit', { prompt: '/clear' }), at(2, 5)), null) // /clear stays free
     write('p.md', GOOD, at(3))
     write('LEDGER.md', GOODLEDGER('p.md'), at(3, 5))
@@ -375,4 +289,148 @@ test('required: /handoff is recognised in both prompt forms and not in look-alik
   evaluate(ev(id, 'SessionStart'), at(0))
   evaluate(ev(id, 'UserPromptSubmit', { prompt: '/handoff' }), at(1))
   assert.match(evaluate(ev(id, 'Stop'), at(2)).reason, /HANDOFF REQUIRED \(context threshold reached\)/)
+})
+
+// ---- Model switch: claude-monitor switches the session to Haiku, the main session writes the handoff, /clear, restore ----
+const swEv = (id, name, now, extra) => evaluate(ev(id, name, extra), now, undefined, realCfg)
+const swStop = (id, now, extra) => swEv(id, 'Stop', now, extra)
+const hfile = () => path.join(dir, 'p.md').split(path.sep).join('/')
+
+test('switch: switchAllowed gates on the config and on Haiku fitting threshold + headroom', () => {
+  assert.equal(switchAllowed(realCfg), true)
+  assert.equal(switchAllowed({}), false) // missing config: write on the current model
+  assert.equal(switchAllowed({ switchModel: { ...realCfg.switchModel, enabled: false } }), false)
+  assert.equal(switchAllowed({ switchModel: { ...realCfg.switchModel, thresholdTokens: 400000 } }), false) // a 400k work window cannot fit Haiku's 250k
+  assert.equal(switchAllowed({ switchModel: { ...realCfg.switchModel, thresholdTokens: 220000 } }), true) // 220k + 30k = 250k fits exactly
+  assert.equal(switchAllowed({ switchModel: { ...realCfg.switchModel, thresholdTokens: 221000 } }), false)
+  assert.equal(switchAllowed({ switchModel: { ...realCfg.switchModel, haikuWindowTokens: 'big' } }), false) // malformed
+  assert.equal(switchAllowed({ switchModel: { ...realCfg.switchModel, headroomTokens: 0 } }), false)
+})
+
+test('switch: announce once, silent gap, write-now prompt, write blocks, Run /clear. once, then allowed', () => {
+  clean()
+  const id = sid()
+  swEv(id, 'SessionStart', at(0))
+  swEv(id, 'UserPromptSubmit', at(0, 5), { prompt: 'work' })
+  // 1. threshold hit, no valid handoff: announce, with no write instructions yet
+  const announce = swStop(id, at(1))
+  assert.equal(announce.decision, 'block')
+  assert.match(announce.reason, /exactly this line and nothing else: Handoff: switching model\./)
+  assert.doesNotMatch(announce.reason, /Problems:/)
+  assert.equal(readState(id).switchPending, true)
+  // 2. the reply to the announce ends the turn: every Stop until the next prompt is silent and counts toward nothing
+  for (let i = 0; i < 3; i++) assert.equal(swStop(id, at(1, 5 + i), { stop_hook_active: true }), null)
+  assert.equal(readState(id).blocks || 0, 0)
+  // 3. the daemon's write-now prompt arrives: the wait ends and the write instructions come back as context
+  const ctx = swEv(id, 'UserPromptSubmit', at(1, 30), { prompt: 'Write the handoff now.' })
+  assert.match(ctx.hookSpecificOutput.additionalContext, /HANDOFF REQUIRED \(context threshold reached\)/)
+  assert.match(ctx.hookSpecificOutput.additionalContext, /WHO WRITES IT: you, the main session/)
+  assert.equal(ctx.hookSpecificOutput.hookEventName, 'UserPromptSubmit')
+  assert.equal(readState(id).switchPending, false)
+  // 4. handoff still invalid: Stop blocks with the write instructions, and never re-announces the switch
+  for (let i = 0; i < 3; i++) {
+    const w = swStop(id, at(2, i * 10))
+    assert.equal(w.decision, 'block')
+    assert.match(w.reason, /HANDOFF REQUIRED/)
+    assert.doesNotMatch(w.reason, /switching model/)
+  }
+  // 5. valid handoff, 6. "Run /clear." once, 7. then allowed
+  write('p.md', GOOD, at(3))
+  write('LEDGER.md', GOODLEDGER('p.md'), at(3, 5))
+  const clear = swStop(id, at(3, 10))
+  assert.equal(clear.decision, 'block')
+  assert.match(clear.reason, /exactly this line and nothing else: Run \/clear\./)
+  assert.equal(swStop(id, at(3, 20)), null)
+  // a later edit makes it stale again: write block, not a second switch announce (same session)
+  swEv(id, 'PostToolUse', at(4), { tool_name: 'Edit', tool_input: { file_path: path.join(root, 'src.js') } })
+  const stale = swStop(id, at(4, 5))
+  assert.equal(stale.decision, 'block')
+  assert.doesNotMatch(stale.reason, /switching model/)
+})
+
+test('switch: no daemon: the next user prompt ends the silent wait and the handoff is written on the current model', () => {
+  clean()
+  const id = sid()
+  swEv(id, 'SessionStart', at(0))
+  swEv(id, 'UserPromptSubmit', at(0, 5), { prompt: 'work' })
+  assert.match(swStop(id, at(1)).reason, /Handoff: switching model\./)
+  assert.equal(swStop(id, at(1, 5), { stop_hook_active: true }), null) // nobody switches the model: silent...
+  assert.equal(swStop(id, at(5)), null) // ...for as long as nothing is typed
+  swEv(id, 'UserPromptSubmit', at(6), { prompt: 'hello? nothing happened' }) // the user types something
+  const w = swStop(id, at(6, 30))
+  assert.equal(w.decision, 'block')
+  assert.match(w.reason, /HANDOFF REQUIRED/)
+  assert.doesNotMatch(w.reason, /switching model/)
+})
+
+test('switch: a gate that fails (Haiku too small for the threshold) skips the announce and writes on the current model', () => {
+  clean()
+  const id = sid()
+  const tooBig = { ...realCfg, switchModel: { ...realCfg.switchModel, thresholdTokens: 400000 } }
+  evaluate(ev(id, 'SessionStart'), at(0), undefined, tooBig)
+  const r = evaluate(ev(id, 'Stop'), at(1), undefined, tooBig)
+  assert.equal(r.decision, 'block')
+  assert.match(r.reason, /HANDOFF REQUIRED/)
+  assert.doesNotMatch(r.reason, /switching model/)
+  assert.ok(!readState(id).switchPending)
+})
+
+test('switch: a valid handoff at the threshold skips the switch; a manual /handoff never switches', () => {
+  clean()
+  const id = sid()
+  swEv(id, 'SessionStart', at(0))
+  write('p.md', GOOD, at(1))
+  write('LEDGER.md', GOODLEDGER('p.md'), at(1, 5))
+  const r = swStop(id, at(1, 10))
+  assert.match(r.reason, /Run \/clear\./) // straight to the clear line, no model switch for a handoff that already exists
+  clean()
+  const id2 = sid()
+  thrOn = false
+  try {
+    swEv(id2, 'SessionStart', at(0))
+    swEv(id2, 'UserPromptSubmit', at(0, 5), { prompt: '/handoff' })
+    const m = swStop(id2, at(1))
+    assert.match(m.reason, /HANDOFF REQUESTED \(manual \/handoff\)/)
+    assert.doesNotMatch(m.reason, /switching model/)
+  } finally { thrOn = true }
+})
+
+test('switch: only a fresh SessionStart re-arms the announce; compact and resume keep the switch state', () => {
+  clean()
+  const id = sid()
+  swEv(id, 'SessionStart', at(0))
+  swEv(id, 'UserPromptSubmit', at(0, 5), { prompt: 'work' })
+  swStop(id, at(1)) // announce
+  for (const source of ['compact', 'resume']) {
+    swEv(id, 'SessionStart', at(2), { source })
+    assert.equal(readState(id).switchAnnounced, true, source)
+    assert.equal(readState(id).switchPending, true, source)
+  }
+  swEv(id, 'SessionStart', at(3), { source: 'clear' })
+  assert.equal(readState(id).switchAnnounced, false)
+  assert.equal(readState(id).switchPending, false)
+  assert.match(swStop(id, at(3, 5)).reason, /Handoff: switching model\./) // armed again for the new session
+})
+
+test('switch: the main session may write the handoff folder (no PreToolUse deny, no subagent tracking)', () => {
+  const id = sid()
+  assert.equal(evaluate(ev(id, 'PreToolUse', { tool_name: 'Edit', tool_input: { file_path: hfile() } }), at(1)), null)
+  assert.equal(evaluate(ev(id, 'PreToolUse', { tool_name: 'Bash', tool_input: { command: 'echo x >> .claude/handoff/LEDGER.md' } }), at(1)), null)
+  assert.equal(evaluate(ev(id, 'SubagentStart', { agent_id: 'a' }), at(1)), null)
+  assert.equal(evaluate(ev(id, 'SubagentStop', { agent_id: 'a' }), at(2)), null)
+})
+
+test('switch: the daemon\'s own /model prompt does not end the silent wait or get the write instructions', () => {
+  clean()
+  const id = sid()
+  swEv(id, 'SessionStart', at(0))
+  swEv(id, 'UserPromptSubmit', at(0, 5), { prompt: 'work' })
+  assert.equal(swStop(id, at(1)).decision, 'block') // announce
+  assert.equal(swEv(id, 'UserPromptSubmit', at(1, 20), { prompt: '/model haiku' }), null) // no instructions on a wasted prompt
+  assert.equal(readState(id).switchPending, true)
+  assert.equal(swStop(id, at(1, 22), { stop_hook_active: true }), null) // still silent
+  // the real write-now prompt then gets the instructions
+  const ctx = swEv(id, 'UserPromptSubmit', at(1, 30), { prompt: 'Write the handoff now.' })
+  assert.match(ctx.hookSpecificOutput.additionalContext, /WHO WRITES IT: you, the main session/)
+  assert.equal(readState(id).switchPending, false)
 })

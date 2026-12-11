@@ -7,7 +7,12 @@ public static class ClearPrompt
     static readonly Regex Fence = new(@"```.*?```", RegexOptions.Singleline | RegexOptions.Compiled);
     static readonly Regex ParagraphBreak = new(@"\n\s*\n", RegexOptions.Compiled);
     static readonly Regex Positive = new(
-        @"\b(run|type|enter|use|execute|please|then|now|should|to)\s+`?/clear\b(?![\w-])",
+        // The verb must not sit right after a quote or backtick: '"Run /clear." dictated once' names a line, it does not ask for one.
+        @"(?<![""'“‘`])\b(run|type|enter|use|execute|please|then|now|should|to)\s+`?/clear\b(?![\w-])",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    // "type /clear by itself" tells the reader how a command works; it is not a request to clear this session.
+    static readonly Regex NegativeAfter = new(
+        @"/clear`?\s*(by itself|on its own|alone)\b",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
     static readonly Regex Negative = new(
         @"\b(don't|do not|never|not|no need to|without|didn't|already)\b[^.\n`]{0,25}/clear",
@@ -23,6 +28,6 @@ public static class ClearPrompt
         t = string.Join("\n", t.Split('\n').Where(l => !l.TrimStart().StartsWith('>')));
         var paragraphs = ParagraphBreak.Split(t).Where(p => !string.IsNullOrWhiteSpace(p)).ToArray();
         var tail = string.Join("\n", paragraphs.TakeLast(Math.Max(1, tailParagraphs)));
-        return Positive.IsMatch(tail) && !Negative.IsMatch(tail);
+        return Positive.IsMatch(tail) && !Negative.IsMatch(tail) && !NegativeAfter.IsMatch(tail);
     }
 }
