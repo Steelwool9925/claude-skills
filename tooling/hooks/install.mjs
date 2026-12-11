@@ -22,6 +22,7 @@ export const REGISTRY = [
   ['PreToolUse', 'Bash|PowerShell', 'git-guard.mjs', 10],
   ['PreToolUse', 'Bash|PowerShell', 'map-hooks.mjs', 60],
   ['PreToolUse', 'Read|Edit|Write|MultiEdit|NotebookEdit|Grep|Glob|Bash|PowerShell', 'ignore-guard.mjs', 10],
+  ['PreToolUse', 'Write|Edit|MultiEdit|NotebookEdit', 'secret-write-guard.mjs', 10],
   ['PreToolUse', 'Agent|Task|Workflow', 'agent-guard.mjs', 5],
   ['PreToolUse', 'Skill|Write|Edit|MultiEdit|NotebookEdit|Read|Grep|Glob', 'skill-scope.mjs', 5],
   ['PreToolUse', 'Write|Edit|MultiEdit', 'handoff-ledger.mjs', 5],

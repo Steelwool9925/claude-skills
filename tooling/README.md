@@ -204,6 +204,21 @@ budget summary, replacing a re-read of the whole ledger.
 - `setStatus(text, name, status)` / `setStatusFile(path, name, status)` — replaces one row's Status
   cell; throws if the row does not exist.
 
+## redactor
+
+`tooling/lib/redactor.mjs` — the CLI face of the redaction core in `tooling/hooks/redactor.mjs`. It is the one sanctioned way
+to read a file that is on the global ignore list (see "Redacted reads" in `tooling/hooks/README.md`).
+
+- `read(path)` → the file's text with secret values replaced by `[REDACTED]`; keys, structure and line count are kept.
+  Printed as-is (not JSON-quoted), with a one-line summary of masked line numbers on stderr. Throws, and prints nothing, for
+  binary or unsupported stores (`.pfx`, `.p12`, `.jks`, `.keystore`, `.kdbx`, `.ppk`), files over 1 MB and `.pem`/`.key` files
+  without PEM markers.
+- `scan(path)` → `[{ line, label, confidence }]` (`high` or `weak`) for secrets in a file. Never values.
+
+```
+node ~/.claude/skills/tooling/cli.mjs redactor.read '["<path>"]'
+```
+
 ## Running the tests
 
 ```
