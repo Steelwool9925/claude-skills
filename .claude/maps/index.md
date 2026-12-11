@@ -42,7 +42,7 @@ The repo is mostly markdown and independent scripts, so the import graph yields 
 - guarded commit and push: `cleanup-crew/SKILL.md` → pipeline-skills → tooling-lib (`tooling/lib/commit-composer.mjs`) → tooling-hooks (`tooling/hooks/git-guard.mjs` asks or denies)
 - model-floor gate: any skill → pipeline-skills → tooling-lib (`tooling/lib/complexity-scoring.mjs`) → `tooling/config/complexity-scoring.json`, kept equal to shared-contracts (`_shared/complexity-scoring.md`) by `tooling/lib/drift-guard.test.mjs`
 - map a repo: `map-codebase/SKILL.md` → map-codebase (`map.mjs`), then tooling-hooks (`tooling/hooks/map-hooks.mjs` re-verifies after map edits)
-- handoff at ~200k context: tooling-hooks (`tooling/hooks/handoff-required.mjs`) → pipeline-skills (`handoff/SKILL.md`, Haiku subagent) → claude-monitor (`claude-monitor/src/ClaudeMonitor.Core/Detector.cs` sends `/clear`)
+- handoff at ~200k context: tooling-hooks (`tooling/hooks/handoff-required.mjs`) → claude-monitor (`claude-monitor/src/ClaudeMonitor.Core/Detector.cs` sees the line `Handoff: switching model.`; `Orchestrator.cs` saves the model, injects `/model haiku` and `Write the handoff now.`, then after the handoff `/clear`, the model restore and the read-handoff line); the main session writes the handoff, no subagent
 - UAT a live frontend: `kevin/SKILL.md` → pipeline-skills → browser-runner (`browser-runner/runner.mjs`)
 - run all tests: `tooling/run-tests.mjs` → tooling-lib → tooling-hooks (hook suites)
 

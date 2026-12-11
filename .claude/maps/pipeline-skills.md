@@ -21,7 +21,7 @@ Generated: 2026-12-10 (ec6b868)
 - `pigeon/personas/01-task-researcher.md`, `pigeon/personas/02-business-aligner.md`, `pigeon/personas/03-ui-designer.md`, `pigeon/personas/04-software-developer.md`, `pigeon/personas/05-refactor-developer.md`, `pigeon/personas/06-ux-reviewer.md`, `pigeon/personas/07-test-engineer.md`, `pigeon/personas/08-cybersecurity-expert.md`, `pigeon/personas/09-infrastructure-specialist.md`, `pigeon/personas/10-release-notes-writer.md`, `pigeon/personas/11-ship.md` — the personas
 - `pigeon/templates/handoff.md`, `pigeon/templates/RUN_LOG.md` — persona handoff and run log templates
 - `pigeon/tests/check.sh` — structural check for pigeon
-- `handoff/SKILL.md` — `/handoff`: user-only manual handoff trigger (a Haiku subagent writes it)
+- `handoff/SKILL.md` — `/handoff`: user-only manual handoff trigger (the main session writes it)
 - `haiku-split/SKILL.md` — splits any skill into Haiku-sized chained tasks
 - `haiku-split/templates/TASKS.md`, `haiku-split/templates/handoff.md`, `haiku-split/templates/hard-rules.md`, `haiku-split/templates/workflow.js.tmpl` — run-folder templates
 - `haiku-split/tests/check.sh` — structural check for haiku-split
@@ -60,7 +60,7 @@ Generated: 2026-12-10 (ec6b868)
 **Purpose** — `pigeon/SKILL.md` chains eleven personas by handoff documents; persona 01 reads the maps, 02 calls `plan-feature`, 04 `execute-plan`, 05 `simplify`, 07 `test-feature` and `kevin`, 08 `security-review`, 11 `cleanup-crew`; 03 and 06 use `ui-ux-pro-max` (not mapped). `handoff/SKILL.md` arms the handoff hook and a Haiku subagent writes `.claude/handoff/<file>.md`.
 **Side effects**
 - fs: pigeon run folder with `pigeon/templates/RUN_LOG.md` and handoff files
-- fs: `/handoff` writes `.claude/handoff/<file>.md` and a `LEDGER.md` row (via the Haiku subagent)
+- fs: `/handoff` writes `.claude/handoff/<file>.md` and a `LEDGER.md` row (written by the main session)
 
 ## Interactions
 - (none)

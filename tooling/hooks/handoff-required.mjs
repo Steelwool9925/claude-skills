@@ -1,19 +1,23 @@
 #!/usr/bin/env node
 // handoff-required.mjs — Hook #15. The handoff is required ONLY at the ~200k context threshold (the flag the threshold
-// hook sets, see thresholdHit); below it nothing is blocked and /clear is free. One script, six events:
-//   PreToolUse       : DENIES any write to .claude/handoff/ from the main session; only a Haiku subagent (payload has
-//                      `agent_id`) may write. Escape (user only): handoff.mainWrite true, or CLAUDE_HANDOFF_MAIN_WRITE=1.
-//   SubagentStart/Stop: tracks subagents in flight; Stop stays SILENT while one runs (no block spam), for up to
-//                      handoff.agentWaitMs (5 min), then resumes blocking.
-//   SessionStart     : stamps the session start (the freshness baseline for read-only sessions).
-//   UserPromptSubmit : `/handoff` arms the manual request; resets the per-turn block counter; DENIES `/clear` while the handoff is not valid, but only
-//                      once the threshold was hit (best-effort: a built-in slash command may never reach this hook).
+// hook sets, see thresholdHit); below it nothing is blocked and /clear is free. One script, four events. The MAIN
+// session writes the handoff itself; at the threshold the claude-monitor daemon first switches it to Haiku (cheap) and
+// restores the model after /clear, so no subagent is involved.
+//   SessionStart     : stamps the session start (the freshness baseline for read-only sessions) and re-arms the
+//                      one-shot model-switch announcement (a compact or resume keeps all state).
+//   UserPromptSubmit : `/handoff` arms the manual request; resets the per-turn block counter; clears `switchPending`
+//                      (the daemon's write-now prompt, or any user prompt, ends the wait for the daemon); DENIES `/clear`
+//                      while the handoff is not valid, but only once the threshold was hit (best-effort: a built-in
+//                      slash command may never reach this hook).
 //   PostToolUse      : stamps "last edit" after any file edit or mutating shell command (handoff files excluded).
 //   Stop             : once the threshold was hit (and not waived), or the user typed /handoff, BLOCKS the end of the
-//                      turn until the project's handoff is valid. Not once: until valid. A manual /handoff is one-shot
-//                      (disarms when valid) and carries no "Run /clear." line. At the threshold, the first Stop after the handoff turns valid blocks ONCE
-//                      telling the model to say exactly "Run /clear." (one-shot). Otherwise silent, except ONE hint per
-//                      session that says /handoff exists.
+//                      turn until the project's handoff is valid. Not once: until valid. At the threshold, when the
+//                      handoff is not valid yet and the switch is allowed (switchAllowed), the FIRST Stop blocks ONCE
+//                      telling the model to say exactly "Handoff: switching model." (the daemon's cue), then Stop stays
+//                      SILENT (`switchPending`) until the next user prompt. A manual /handoff is one-shot (disarms when
+//                      valid), never switches and carries no "Run /clear." line. At the threshold, the first Stop after
+//                      the handoff turns valid blocks ONCE telling the model to say exactly "Run /clear." (one-shot).
+//                      Otherwise silent, except ONE hint per session that says /handoff exists.
 // Valid = (1) a non-LEDGER .md in <project>/.claude/handoff/ modified after max(session start, last edit),
 //         (2) it has a heading for every required section (hooks.config.json -> handoff.sections),
 //         (3) LEDGER.md names it and was written at or after it.
@@ -23,7 +27,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { isMain, runHook, loadConfig, norm, stopBlock, preDecision, readState, writeState, targetPath, findUp } from './lib.mjs'
+import { isMain, runHook, loadConfig, norm, stopBlock, eventContext, readState, writeState, targetPath, findUp } from './lib.mjs'
 import { ledgerRow } from './handoff-ledger.mjs'
 
 const LEDGER_TOLERANCE_MS = 10000
@@ -53,28 +57,15 @@ export function isMutation (input) {
 }
 
 /**
- * Only the Haiku subagent writes the handoff. Returns the reason when the MAIN session (no `agent_id` in the
- * payload; subagent calls carry one) tries to write or mutate anything under .claude/handoff, else null.
+ * May the threshold Stop announce the model switch? Only when handoff.switchModel is present and not disabled AND
+ * Haiku can carry the whole session plus the write: thresholdTokens + headroomTokens must fit haikuWindowTokens.
+ * Missing or malformed config means "no": the main session then writes the handoff on its current model.
  */
-/** Remove heredoc bodies and -m/--message arguments: prose that may name the handoff folder without touching it. */
-export function stripMessages (cmd) {
-  return String(cmd || '')
-    .replace(/(<<-?\s*['"]?(\w+)['"]?[^\n]*\n)[\s\S]*?\n[ \t]*\2[ \t]*(?=\n|$)/g, '$1')
-    .replace(/(\s(?:-m|--message)(?:\s+|=))("(?:\\.|[^"\\])*"|'[^']*')/g, '$1""')
-}
-
-/** Does one shell command both mutate and name the handoff folder in the SAME simple command? */
-export function shellWritesHandoff (cmd) {
-  return stripMessages(cmd).split(/\|\||&&|;|\||\n/).some(seg => mentionsHandoff(seg) && MUTATING_SHELL.test(stripQuoted(seg)))
-}
-
-export function mainWriteViolation (input) {
-  if (!input || input.agent_id) return null
-  const tool = input.tool_name || ''
-  let hit = false
-  if (MUTATING_TOOLS.test(tool)) hit = mentionsHandoff(targetPath(input))
-  else if (SHELL_TOOLS.test(tool)) hit = shellWritesHandoff((input.tool_input && input.tool_input.command) || '')
-  return hit ? 'Only a Haiku subagent may write the handoff or LEDGER.md. Dispatch one with the Agent tool (model "haiku") and a self-contained brief; do not write these files from the main session.' : null
+export function switchAllowed (cfg) {
+  const sm = cfg && cfg.switchModel
+  if (!sm || sm.enabled === false) return false
+  const { thresholdTokens: t, haikuWindowTokens: w, headroomTokens: h } = sm
+  return [t, w, h].every(n => Number.isFinite(n) && n > 0) && t + h <= w
 }
 
 /** The project root: nearest .git ancestor, else cwd. Null for the home dir (never write ~/.claude/handoff). */
@@ -137,14 +128,13 @@ export function message (a, { manual = false } = {}) {
       ? `HANDOFF REQUESTED (manual /handoff). This session cannot finish until the handoff is valid. Do it now, before anything else.`
       : `HANDOFF REQUIRED (context threshold reached). This session cannot finish, and /clear is not allowed, until the handoff is valid. Do it now, before anything else.`,
     `Problems:\n${a.problems.map(p => `- ${p}`).join('\n')}`,
-    `WHO WRITES IT: ONLY a Haiku subagent. You, the main session, must not write the handoff or LEDGER.md: a PreToolUse hook denies it. Dispatch ONE subagent with the Agent tool, model "haiku", even if this session is itself on Haiku. Its prompt must be self-contained (it cannot see this conversation): (a) a brief from you covering task and goal, key decisions and user answers, files touched, exact next steps; (b) the absolute paths below; (c) an instruction to read the existing handoff plus \`git status\` and \`git diff --stat\`, merge them with your brief, and take the ledger time from \`date "+%Y-%m-%d %H:%M:%S %z"\`; (d) steps 1 and 2 below, copied in as ITS task.`,
-    `FALLBACK: if the Agent call is denied or errors, or the subagent's result still fails this check, do not write it yourself. Tell the user: "The Haiku subagent could not write the handoff. Switch the model to Haiku (/model haiku) and set handoff.mainWrite to true in ~/.claude/skills/tooling/hooks/hooks.config.json so it may write it directly; then switch back and set it to false." Then wait.`,
+    `WHO WRITES IT: you, the main session, directly and now. Do not dispatch a subagent. Cover task and goal, key decisions and user answers, files touched, exact next steps; read the existing handoff plus \`git status\` and \`git diff --stat\` and merge them with what you know.`,
     manual
-      ? `NO CLEAR LINE: this handoff was requested by hand, not by the context threshold. Tell the subagent NOT to say "Run /clear." and NOT to mention /clear, and do not say it yourself.`
-      : `CLEAR RULE: the subagent must NOT mention /clear. Once the handoff is valid, the hook itself will tell you the exact line to say to the user; say nothing about /clear before that.`,
-    `THE SUBAGENT'S TASK (not yours):`,
+      ? `NO CLEAR LINE: this handoff was requested by hand, not by the context threshold. Do NOT say "Run /clear." and do NOT mention /clear.`
+      : `CLEAR RULE: do not mention /clear. Once the handoff is valid, the hook itself will tell you the exact line to say to the user; say nothing about /clear before that.`,
+    `YOUR TASK:`,
     `1. ${a.existed ? 'Update and OVERWRITE' : 'Create'} ${a.dir}/${a.name} (project folder only, never ~/.claude/handoff; never a second or dated copy). Headings required for: ${a.sections.join(', ')}. Restate the 30-minute milestone pacing rule in the Pacing section.`,
-    `2. Then append this row to ${a.dir}/LEDGER.md (append-only; create it with the header \`| Date/time | File | Action | Summary |\` if missing; fill in the summary):\n${a.row}`
+    `2. Then append this row to ${a.dir}/LEDGER.md (append-only; create it with the header \`| Date/time | File | Action | Summary |\` if missing; fill in the summary; take the time from \`date "+%Y-%m-%d %H:%M:%S %z"\`):\n${a.row}`
   ].join('\n')
 }
 
@@ -156,6 +146,8 @@ export function describe (input) {
 }
 
 const isHandoffCmd = prompt => /^\s*(\/handoff(?![\w-])|<command-name>\s*\/handoff\s*<\/command-name>)/i.test(String(prompt || ''))
+// The daemon's own `/model haiku` may reach UserPromptSubmit like any prompt: it must not end the silent wait.
+const isModelCmd = prompt => /^\s*(\/model\b|<command-name>\s*\/model\s*<\/command-name>)/i.test(String(prompt || ''))
 const isClear = prompt => /^\s*(\/clear\b|<command-name>\s*\/clear\s*<\/command-name>)/i.test(String(prompt || ''))
 
 function baselineOf (st) { return Math.max(st.startedAt || 0, st.lastEdit || 0) }
@@ -166,25 +158,13 @@ export function evaluate (input, now = new Date(), fsx = realFs, cfg = loadConfi
   const st = readState(sid)
   const t = now.getTime()
   switch (input.hook_event_name) {
-    case 'PreToolUse': {
-      if (cfg.mainWrite === true || process.env.CLAUDE_HANDOFF_MAIN_WRITE === '1') return null
-      const why = mainWriteViolation(input)
-      return why ? preDecision('deny', why) : null
-    }
     case 'SessionStart':
-      // Same session continuing (resume or compaction): keep the edit baseline and the running-subagent list, else a
-      // compaction while the handoff writer runs makes Stop block it again and report a 1970 "last edit".
+      // Same session continuing (resume or compaction): keep the edit baseline and the switch state, else a
+      // compaction mid-handoff re-announces the switch and reports a 1970 "last edit". Only a fresh start (startup,
+      // clear) re-arms the one-shot switch announcement.
       if (input.source === 'compact' || input.source === 'resume') return null
-      writeState(sid, { ...st, startedAt: t, blocks: 0, turns: 0, lastEdit: 0, lastEditSrc: '', agents: {}, manual: false, hinted: false, clearAnnounced: false })
+      writeState(sid, { ...st, startedAt: t, blocks: 0, turns: 0, lastEdit: 0, lastEditSrc: '', manual: false, hinted: false, clearAnnounced: false, switchAnnounced: false, switchPending: false })
       return null
-    case 'SubagentStart':
-      if (input.agent_id) writeState(sid, { ...st, startedAt: st.startedAt || t, agents: { ...(st.agents || {}), [input.agent_id]: t } })
-      return null
-    case 'SubagentStop': {
-      const { [input.agent_id]: _done, ...rest } = st.agents || {}
-      writeState(sid, { ...st, agents: rest })
-      return null
-    }
     case 'PostToolUse':
       if (isMutation(input)) writeState(sid, { ...st, startedAt: st.startedAt || t, lastEdit: t, lastEditSrc: describe(input) })
       return null
@@ -193,10 +173,16 @@ export function evaluate (input, now = new Date(), fsx = realFs, cfg = loadConfi
       const worked = (st.turns || 0) > 0 || (st.lastEdit || 0) > 0
       if (isClear(input.prompt) && root && worked && thr(input)) {
         const a = assess({ root, baseline: baselineOf(st), sections: cfg.sections, fsx, now })
-        if (!a.ok) return { decision: 'block', reason: `/clear refused: the handoff is not valid yet.\n${a.problems.map(p => `- ${p}`).join('\n')}\nSend any message (e.g. "write the handoff") and a Haiku subagent will write it.` }
+        if (!a.ok) return { decision: 'block', reason: `/clear refused: the handoff is not valid yet.\n${a.problems.map(p => `- ${p}`).join('\n')}\nSend any message (e.g. "write the handoff") and write it first.` }
         return null
       }
-      writeState(sid, { ...st, startedAt: st.startedAt || t, blocks: 0, turns: (st.turns || 0) + (isClear(input.prompt) ? 0 : 1), ...(isHandoffCmd(input.prompt) ? { manual: true } : {}) })
+      writeState(sid, { ...st, startedAt: st.startedAt || t, blocks: 0, switchPending: !!st.switchPending && isModelCmd(input.prompt), turns: (st.turns || 0) + (isClear(input.prompt) ? 0 : 1), ...(isHandoffCmd(input.prompt) ? { manual: true } : {}) })
+      // The wait for the daemon is over (its write-now line, or the user's own message). Hand the model the write
+      // instructions right away so the first attempt already has the required sections and the ledger row.
+      if (st.switchPending && !isModelCmd(input.prompt) && root && thr(input)) {
+        const a = assess({ root, baseline: baselineOf(st), sections: cfg.sections, fsx, now })
+        if (!a.ok) return eventContext('UserPromptSubmit', message(a))
+      }
       return null
     }
     case 'Stop': {
@@ -222,10 +208,18 @@ export function evaluate (input, now = new Date(), fsx = realFs, cfg = loadConfi
         if (st.blocks || st.manual) writeState(sid, { ...st, blocks: 0, manual: false })
         return null
       }
-      // A subagent is still running (the handoff writer, usually): stay silent and let it finish. Its completion
-      // wakes the model, the next Stop re-validates. Entries older than agentWaitMs are ignored (stuck/crashed).
-      const waitMs = cfg.agentWaitMs || 300000
-      if (Object.values(st.agents || {}).some(started => t - started < waitMs)) return null
+      // At the threshold the handoff is written on Haiku: the daemon switches the model when it sees the announce line.
+      // Announce ONCE (switchAnnounced, re-armed only by a fresh SessionStart, never by a write block), then keep Stop
+      // silent (switchPending) until the next prompt arrives: the daemon's "write the handoff" line, or the user's own
+      // message if no daemon runs (the handoff is then simply written on the current model). Without the silent gap
+      // the reply to the announce would hit a Stop that blocks with write instructions before the daemon can switch.
+      if (hit && !manual && switchAllowed(cfg)) {
+        if (st.switchPending) return null
+        if (!st.switchAnnounced) {
+          writeState(sid, { ...st, startedAt: st.startedAt || t, blocks: 0, switchAnnounced: true, switchPending: true })
+          return stopBlock('HANDOFF REQUIRED (context threshold reached), and it will be written on a cheaper model. Reply to the user with exactly this line and nothing else: Handoff: switching model.')
+        }
+      }
       const blocks = st.blocks || 0
       if (blocks >= (cfg.maxBlocks || 8)) {
         return { systemMessage: `Handoff still invalid after ${blocks} blocks; no longer blocking this turn (failsafe). Problems: ${a.problems.join('; ')}` }

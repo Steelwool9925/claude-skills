@@ -50,7 +50,8 @@ public static class TranscriptParser
                 : uses.Count > 0 ? EntryKind.AssistantToolUse
                 : text.Length > 0 ? EntryKind.AssistantText
                 : EntryKind.AssistantThinking;
-            return new TranscriptEntry(kind, uuid, text.ToString(), stop, uses, results);
+            var model = type == "assistant" ? Str(msg, "model") : null;
+            return new TranscriptEntry(kind, uuid, text.ToString(), stop, uses, results, model);
         }
     }
 

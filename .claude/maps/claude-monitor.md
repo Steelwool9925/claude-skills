@@ -12,6 +12,8 @@ Generated: 2026-12-10 (ec6b868)
 - `claude-monitor/src/ClaudeMonitor.Core/ClearPrompt.cs` — the text rules that recognise a `/clear` request in a closing message
 - `claude-monitor/src/ClaudeMonitor.Core/HandoffResolver.cs` — finds the handoff file to read; only files in a `.claude/handoff` folder may be named
 - `claude-monitor/src/ClaudeMonitor.Core/Orchestrator.cs` — act on a detection once: rate-limit, confirm, send `/clear`, then the read-handoff line
+- `claude-monitor/src/ClaudeMonitor.Core/SwitchPrompt.cs` — recognises the hook's `Handoff: switching model.` line (strict: short message, ends on that line)
+- `claude-monitor/src/ClaudeMonitor.Core/ModelSwitchStore.cs` — `model-switch.json`: the model saved before the Haiku switch, keyed by Claude pid, 30 minute TTL
 - `claude-monitor/src/ClaudeMonitor.Core/RateLimiter.cs` — cooldown and per-window cap per session
 - `claude-monitor/src/ClaudeMonitor.Core/ActedStore.cs` — persisted set of message uuids already acted on
 - `claude-monitor/src/ClaudeMonitor.Core/DecisionLog.cs` — append-only log of each decision and its reason
@@ -37,7 +39,7 @@ Generated: 2026-12-10 (ec6b868)
 1. `claude-monitor/hook/register.js` — on SessionStart writes the session registration (session id, transcript path, Claude pid)
 2. `claude-monitor/src/ClaudeMonitor/Program.cs` — polls `SessionRegistry`, `SessionSelector` and `SessionTail` for the watched session
 3. `claude-monitor/src/ClaudeMonitor.Core/Detector.cs` — flags a closing message that requests `/clear` (via `ClearPrompt.cs`)
-4. `claude-monitor/src/ClaudeMonitor.Core/Orchestrator.cs` — checks `ActedStore`, `RateLimiter` and the PAUSE file, resolves the handoff path with `HandoffResolver.cs`, logs to `DecisionLog.cs`
+4. `claude-monitor/src/ClaudeMonitor.Core/Orchestrator.cs` — `HandleSwitchAsync` on the switch line (save model, `/model haiku`, `Write the handoff now.`, resend once if it never reaches the transcript); `HandleAsync` on `Run /clear.` (log if the switch did not take, `/clear`, restore `/model <id>`, read-handoff line). Both check `ActedStore`, `RateLimiter` and the PAUSE file, resolves the handoff path with `HandoffResolver.cs`, logs to `DecisionLog.cs`
 5. `claude-monitor/src/ClaudeMonitor/ProcessInjector.cs` — launches `claude-monitor/src/ClaudeMonitor.Inject/Program.cs` as `inject.exe` to type `/clear`, then the read line
 **Side effects**
 - fs: writes `acted.txt`, `decisions.jsonl` and session files under the data dir (default under `%LOCALAPPDATA%\ClaudeMonitor`)

@@ -5,8 +5,8 @@ namespace ClaudeMonitor.Core.Tests;
 
 public static class Fx
 {
-    public static string Assistant(string text, string? stop = "end_turn", string uuid = "a1") =>
-        JsonSerializer.Serialize(new { type = "assistant", uuid, message = new { role = "assistant", stop_reason = stop, content = new object[] { new { type = "text", text } } } });
+    public static string Assistant(string text, string? stop = "end_turn", string uuid = "a1", string? model = null) =>
+        JsonSerializer.Serialize(new { type = "assistant", uuid, message = new { role = "assistant", model, stop_reason = stop, content = new object[] { new { type = "text", text } } } });
 
     public static string ToolUse(string id, string uuid = "t1") =>
         JsonSerializer.Serialize(new { type = "assistant", uuid, message = new { role = "assistant", stop_reason = "tool_use", content = new object[] { new { type = "tool_use", id, name = "Bash" } } } });

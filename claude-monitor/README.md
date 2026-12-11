@@ -5,6 +5,15 @@ for Claude Code terminal sessions: when a session's closing message tells you to
 usually to read a handoff file), the monitor sends `/clear`, then tells the fresh session to read
 the handoff.
 
+It also drives the **model switch** for the ~200k handoff: when the session says the exact line
+`Handoff: switching model.`, the monitor saves the session's model, sends `/model haiku` and
+`Write the handoff now.`; after the handoff and `/clear` it restores the saved model with
+`/model <id>` before the read-handoff line. The saved model lives in `model-switch.json` in the data
+dir (keyed by Claude pid, 30 minute TTL). `/model` persists as your default, so if a restore is lost the
+decision log says so ("default model may still be haiku"). Design:
+[`docs/superpowers/specs/2026-12-10-claude-monitor-model-switch-design.md`](docs/superpowers/specs/2026-12-10-claude-monitor-model-switch-design.md)
+(section 10 wins); spike results in `docs/spike-findings.md`.
+
 Full design: [`docs/superpowers/specs/2026-10-14-claude-monitor-design.md`](docs/superpowers/specs/2026-10-14-claude-monitor-design.md).
 Injection spike results: [`docs/spike-findings.md`](docs/spike-findings.md).
 
@@ -46,6 +55,40 @@ node hook/install-hook.js [--remove] <path-to-settings.json>
 
 The hook writes `%LOCALAPPDATA%\ClaudeMonitor\sessions\<session_id>.json` for each session; the
 daemon only acts on sessions registered that way.
+
+## Update after pulling new changes
+
+The running daemon, the installed hooks and the installed skills are all copies. Pulling changes the
+repo only; do these steps afterwards (all from the repo root, PowerShell).
+
+1. **Daemon** (needed when anything under `claude-monitor/src/` or `artifacts/` changed). The daemon
+   locks its exe, so stop it first. A single-instance guard means a second copy will not start while
+   the first runs.
+   ```powershell
+   Get-Process ClaudeMonitor -ErrorAction SilentlyContinue | Stop-Process
+   cd claude-monitor
+   dotnet build ClaudeMonitor.sln
+   Copy-Item src\ClaudeMonitor\bin\Debug\net10.0\ClaudeMonitor* artifacts\
+   Copy-Item src\ClaudeMonitor.Inject\bin\Debug\net10.0\inject* artifacts\
+   Start-Process .\artifacts\ClaudeMonitor.exe -ArgumentList '--live' -WindowStyle Hidden
+   ```
+   If the pulled commit already contains rebuilt `artifacts/`, skip the build and copy lines; stop and
+   start the daemon so it loads them. Check it came up: the last line of
+   `%LOCALAPPDATA%\ClaudeMonitor\decisions.jsonl` should be `"action":"start","reason":"mode=live"`.
+2. **Hooks** (needed when anything under `tooling/hooks/` changed). Run from the checkout that has the
+   newest hook files: the installer copies the whole folder, so an older checkout overwrites newer files.
+   ```powershell
+   node tooling/hooks/install.mjs
+   node tooling/hooks/install.mjs --check
+   ```
+3. **Skills** (needed when a `SKILL.md` changed, for example `handoff/SKILL.md`): copy the changed
+   skill folders into `~/.claude/skills/`.
+4. **SessionStart hook** (only when `claude-monitor/hook/` changed): re-run `node hook/install-hook.js
+   <path-to-settings.json>` as above. It backs up the settings file first.
+5. **Outside the repo**: `~/.claude/hooks/context-threshold-check.js` is not in this repo and a pull
+   never updates it. For the model switch it must let the exact line `Write the handoff now.` through
+   and must not tell the model to dispatch a subagent. Edit it by hand if it differs.
+6. Restart any open Claude Code sessions so they pick up the hooks and skills.
 
 ## Notes
 
