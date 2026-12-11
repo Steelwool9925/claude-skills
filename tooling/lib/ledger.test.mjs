@@ -15,6 +15,23 @@ test('ledger: line builders reject incomplete or unknown input', () => {
   assert.equal(correctionsLine(3, 5), 'CORRECTIONS | round=3 | source=test-feature+kevin | items=5')
 })
 
+test('ledger: rollup adds session effective cost only when given a transcript, and never changes the ceiling fields', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ledger-eff-'))
+  const transcript = path.join(dir, 's.jsonl')
+  // Sonnet 5.5: 1000 input * 2 + 500 output * 10 = 7000 micro-dollars
+  fs.writeFileSync(transcript, JSON.stringify({ type: 'assistant', message: { id: 'm', model: 'claude-sonnet-5-5', usage: { input_tokens: 1000, output_tokens: 500 } } }) + '\n')
+  const text = statLine({ task: 1, score: 3, repo: 'api', status: 'DONE', tokens: 330000 })
+  const plain = rollup(text)
+  assert.equal('effective' in plain, false) // legacy output untouched
+  const withCost = rollup(text, { transcriptPath: transcript })
+  assert.deepEqual(withCost.effective, { usd: 0.007, output_tokens: 500, fallback_models: [] })
+  const { effective, ...rest } = withCost
+  assert.deepEqual(rest, plain) // tokens, remaining, nearCeiling identical
+  assert.equal(rest.nearCeiling, true)
+  assert.deepEqual(rollup(text, { transcriptPath: path.join(dir, 'missing.jsonl') }).effective, { error: 'ENOENT' })
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
 test('ledger: appendLine + rollup count spend per line, tasks once, and flag the ceiling', () => {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ledger-')), 'x.ledger.md')
   fs.writeFileSync(file, 'plan: FEATURE_PLAN_x.md') // no trailing newline
