@@ -95,4 +95,78 @@ public class HandoffResolverTests : IDisposable
     {
         Assert.Null(HandoffResolver.Resolve("Run /clear", Path.Combine(cwd, "nope"), start));
     }
+
+    // ---- home-folder fallback: a handoff written to ~/.claude/handoff/<project-slug>*.md when the message names no path ----
+
+    string Home()
+    {
+        var h = Path.Combine(cwd, "home", ".claude", "handoff");
+        Directory.CreateDirectory(h);
+        return h;
+    }
+
+    string MakeHome(string name, int minutesOld = 1)
+    {
+        var p = Path.Combine(Home(), name);
+        File.WriteAllText(p, "x");
+        File.SetLastWriteTimeUtc(p, DateTime.UtcNow.AddMinutes(-minutesOld));
+        return p;
+    }
+
+    string Slug => HandoffResolver.ProjectSlug(cwd);
+
+    [Fact]
+    public void Slug_matches_the_claude_project_folder_convention()
+    {
+        Assert.Equal("C--Users-jason-Projects-AshenTrials", HandoffResolver.ProjectSlug(@"C:\Users\jason\Projects\AshenTrials"));
+        Assert.Equal("C--Users-jason-Projects-AshenTrials", HandoffResolver.ProjectSlug(@"C:\Users\jason\Projects\AshenTrials\"));
+    }
+
+    [Fact]
+    public void Home_handoff_for_this_project_is_found_when_message_names_no_path()
+    {
+        var p = MakeHome(Slug + ".md");
+        Assert.Equal(p, HandoffResolver.Resolve("I wrote a handoff. Run /clear.", cwd, start, Home()));
+    }
+
+    [Fact]
+    public void Home_pigeon_handoff_for_this_project_is_found()
+    {
+        var p = MakeHome(Slug + "--claude-pigeon-pre-trials-briefing.md");
+        Assert.Equal(p, HandoffResolver.Resolve("Run /clear.", cwd, start, Home()));
+    }
+
+    [Fact]
+    public void Home_fallback_ignores_other_projects_ledger_and_stale_files()
+    {
+        MakeHome("C--Users-jason-Projects-Other.md", 0);
+        MakeHome(Slug + "2.md", 0);          // a sibling project whose path merely starts the same
+        MakeHome("LEDGER.md", 0);
+        MakeHome(Slug + ".md", 60);          // older than the session start
+        Assert.Null(HandoffResolver.Resolve("Run /clear.", cwd, start, Home()));
+    }
+
+    [Fact]
+    public void Newest_of_project_and_home_fallbacks_wins()
+    {
+        Make("proj.md", 5);
+        var home = MakeHome(Slug + ".md", 1);
+        Assert.Equal(home, HandoffResolver.Resolve("Run /clear.", cwd, start, Home()));
+        var proj = Make("proj2.md", 0);
+        Assert.Equal(proj, HandoffResolver.Resolve("Run /clear.", cwd, start, Home()));
+    }
+
+    [Fact]
+    public void Named_path_still_beats_the_home_fallback()
+    {
+        var named = Make("named.md", 5);
+        MakeHome(Slug + ".md", 0);
+        Assert.Equal(named, HandoffResolver.Resolve($"Run /clear and read `{named}`.", cwd, start, Home()));
+    }
+
+    [Fact]
+    public void Missing_home_dir_is_fine()
+    {
+        Assert.Null(HandoffResolver.Resolve("Run /clear.", cwd, start, Path.Combine(cwd, "no-home")));
+    }
 }
