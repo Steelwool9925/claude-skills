@@ -43,7 +43,11 @@ export const REGISTRY = [
   ['UserPromptSubmit', null, 'loop-guard.mjs', 5],
   ['PostToolUse', 'Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell', 'loop-guard.mjs', 5],
   ['PostToolUseFailure', 'Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell', 'loop-guard.mjs', 5],
-  ['Stop', null, 'loop-guard.mjs', 10]
+  ['Stop', null, 'loop-guard.mjs', 10],
+  // #18 repo facts: inject promoted facts at session start, learn candidates from shell results.
+  ['SessionStart', null, 'repo-facts.mjs', 5],
+  ['PostToolUse', 'Bash|PowerShell', 'repo-facts.mjs', 5],
+  ['PostToolUseFailure', 'Bash|PowerShell', 'repo-facts.mjs', 5]
 ]
 
 const isOurs = h => h && typeof h.command === 'string' && h.command.includes(MARK)

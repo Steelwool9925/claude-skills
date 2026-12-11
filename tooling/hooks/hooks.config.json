@@ -2,6 +2,7 @@
   "protectedBranches": ["main", "master", "qa", "prod", "production"],
   "ceiling": { "tokens": 350000, "nearMargin": 40000 },
   "loopGuard": { "enabled": true, "minToolCalls": 8, "churnEdits": 4, "noiseCount": 3, "repeatCount": 3, "backstopFactor": 1.5, "envelopePercentile": 90, "minSamples": 5, "defaultEnvelopeTokens": 40000 },
+  "facts": { "enabled": true, "minSessions": 3, "windowCommands": 5, "decaySessions": 10, "maxFacts": 4, "maxChars": 600 },
   "handoff": {
     "enforce": true,
     "switchModel": { "enabled": true, "thresholdTokens": 200000, "haikuWindowTokens": 250000, "headroomTokens": 30000 },

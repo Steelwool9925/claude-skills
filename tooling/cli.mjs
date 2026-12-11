@@ -30,7 +30,8 @@ const MODULES = {
   roadmap: () => import(libUrl('roadmap.mjs')),
   redactor: () => import(libUrl('redactor.mjs')),
   'token-cost': () => import(libUrl('token-cost.mjs')),
-  'loop-guard': () => import(libUrl('loop-guard.mjs'))
+  'loop-guard': () => import(libUrl('loop-guard.mjs')),
+  'repo-facts': () => import(libUrl('repo-facts.mjs'))
 }
 
 export function parseSpec (spec) {
