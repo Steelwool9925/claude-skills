@@ -28,7 +28,8 @@ const MODULES = {
   'coverage-summary': () => import(libUrl('coverage-summary.mjs')),
   ledger: () => import(libUrl('ledger.mjs')),
   roadmap: () => import(libUrl('roadmap.mjs')),
-  redactor: () => import(libUrl('redactor.mjs'))
+  redactor: () => import(libUrl('redactor.mjs')),
+  'token-cost': () => import(libUrl('token-cost.mjs'))
 }
 
 export function parseSpec (spec) {

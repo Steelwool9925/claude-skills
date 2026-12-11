@@ -219,6 +219,24 @@ to read a file that is on the global ignore list (see "Redacted reads" in `tooli
 node ~/.claude/skills/tooling/cli.mjs redactor.read '["<path>"]'
 ```
 
+## token-cost
+
+`tooling/lib/token-cost.mjs` — turns a transcript's per-message `usage` into an effective cost, with cache reads and cache
+writes (5-minute and 1-hour) priced separately from plain input. Reporting only: the 350k per-milestone ceiling stays output-token
+based, and nothing here calls a model or the network.
+
+- `sessionCost(transcriptPath)` → `{ lines, output_tokens, usd, fallback_models }`. The session file and each subagent transcript
+  (`<session-id>/subagents/agent-*.jsonl`) are priced as separate per-model lines (`source` is `main` or the agent file name).
+  Usage is de-duplicated by message id. A model with no price row is priced with `fallback` and flagged `priced_by: "fallback"`.
+- `priceFor(model)` → `{ rates, priced_by }`; `effectiveCost(records)`, `parseUsage(text)` and `readUsageSince(file, offset)`
+  (incremental, each byte parsed once) are the building blocks.
+- Prices live in `pricing` in `tooling/config/complexity-scoring.json`, mirrored by the `## Pricing reference` table in
+  `_shared/complexity-scoring.md`; the drift guard compares the two as literals. Edit both in the same change.
+
+```
+node ~/.claude/skills/tooling/cli.mjs token-cost.sessionCost '["<path to a session .jsonl>"]'
+```
+
 ## Running the tests
 
 ```

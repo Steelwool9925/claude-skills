@@ -206,3 +206,32 @@ map that poisons every plan built on it downstream. Same protocol as above: chec
 actual model before doing the substantive work; if it falls short, tell the user and ask them to
 switch (`/model`), waiting rather than proceeding by default. If they explicitly choose to proceed
 anyway, note it in `index.md`'s header.
+
+## Pricing reference
+
+Token prices used by `tooling/lib/token-cost.mjs` to turn transcript usage into an effective cost.
+This does not feed any model gate above; it is reporting only. The 350k per-milestone ceiling stays
+output-token based. Mirrored in `tooling/config/complexity-scoring.json` under `pricing` and
+guarded by `tooling/lib/drift-guard.test.mjs`, which compares the numbers below as literals.
+
+Source: https://platform.claude.com/docs/en/about-claude/pricing
+Fetched: 2026-12-11
+
+Prices are USD per million tokens. "Prompt" is input + cache read + cache write tokens of one
+request; a model with an "over" row bills a request at that row's prices once its prompt exceeds
+the stated token count. Only Haiku 5.5 has such a tier; Opus, Sonnet and Fable bill every prompt
+size at the standard row.
+
+| Model ID | Prompt tokens | Input | 5m write | 1h write | Cache read | Output |
+|---|---|---|---|---|---|---|
+| `claude-opus-5-5` | any | 4 | 5 | 8 | 0.2 | 20 |
+| `claude-sonnet-5-5` | any | 2 | 2.5 | 4 | 0.1 | 10 |
+| `claude-haiku-5-5` | up to 100000 | 0.1 | 0.125 | 0.2 | 0.01 | 0.5 |
+| `claude-haiku-5-5` | over 100000 | 0.5 | 0.625 | 1 | 0.05 | 2.5 |
+| `claude-fable-5-2` | any | 8 | 10 | 16 | 0.2 | 40 |
+| `fallback` | any | 4 | 5 | 8 | 0.2 | 20 |
+
+`fallback` is used for any model ID not listed (results carry `priced_by: fallback`); it is set to
+the Opus 5.5 row, a middle estimate. Mythos 5.2 is priced like Fable 5.2 on the source page but has
+no row because its API model ID has not been confirmed from a transcript; add a row once it has.
+Editing this table means updating `pricing` in the JSON to the same literals, in the same change.
