@@ -39,4 +39,4 @@ not duplicated here.
 - Shell writes (`echo >`, `sed -i`) bypass #5 and #9; only the Write/Edit/MultiEdit tools are seen.
 - #9 infers the active skill from slash prompts and the Skill tool. A stale marker expires after 12h.
 - #6 assumes the ceiling is per milestone, closed by an `APPROVED` ledger line.
-- Hook scripts in `~/.claude/skills/tooling/hooks/` are a copy; re-run `install.mjs` after changing them.
+- Hook scripts in `~/.claude/skills/tooling/hooks/` are a copy; re-run `install.mjs` after changing them, and after every pull that touches `tooling/hooks/`. Run it from the checkout with the newest hook files (it copies the whole folder, so an older branch overwrites newer files). The full post-pull checklist (daemon rebuild, skills, the user-level threshold hook) is in `claude-monitor/README.md`, "Update after pulling new changes".

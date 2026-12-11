@@ -56,6 +56,40 @@ node hook/install-hook.js [--remove] <path-to-settings.json>
 The hook writes `%LOCALAPPDATA%\ClaudeMonitor\sessions\<session_id>.json` for each session; the
 daemon only acts on sessions registered that way.
 
+## Update after pulling new changes
+
+The running daemon, the installed hooks and the installed skills are all copies. Pulling changes the
+repo only; do these steps afterwards (all from the repo root, PowerShell).
+
+1. **Daemon** (needed when anything under `claude-monitor/src/` or `artifacts/` changed). The daemon
+   locks its exe, so stop it first. A single-instance guard means a second copy will not start while
+   the first runs.
+   ```powershell
+   Get-Process ClaudeMonitor -ErrorAction SilentlyContinue | Stop-Process
+   cd claude-monitor
+   dotnet build ClaudeMonitor.sln
+   Copy-Item src\ClaudeMonitor\bin\Debug\net10.0\ClaudeMonitor* artifacts\
+   Copy-Item src\ClaudeMonitor.Inject\bin\Debug\net10.0\inject* artifacts\
+   Start-Process .\artifacts\ClaudeMonitor.exe -ArgumentList '--live' -WindowStyle Hidden
+   ```
+   If the pulled commit already contains rebuilt `artifacts/`, skip the build and copy lines; stop and
+   start the daemon so it loads them. Check it came up: the last line of
+   `%LOCALAPPDATA%\ClaudeMonitor\decisions.jsonl` should be `"action":"start","reason":"mode=live"`.
+2. **Hooks** (needed when anything under `tooling/hooks/` changed). Run from the checkout that has the
+   newest hook files: the installer copies the whole folder, so an older checkout overwrites newer files.
+   ```powershell
+   node tooling/hooks/install.mjs
+   node tooling/hooks/install.mjs --check
+   ```
+3. **Skills** (needed when a `SKILL.md` changed, for example `handoff/SKILL.md`): copy the changed
+   skill folders into `~/.claude/skills/`.
+4. **SessionStart hook** (only when `claude-monitor/hook/` changed): re-run `node hook/install-hook.js
+   <path-to-settings.json>` as above. It backs up the settings file first.
+5. **Outside the repo**: `~/.claude/hooks/context-threshold-check.js` is not in this repo and a pull
+   never updates it. For the model switch it must let the exact line `Write the handoff now.` through
+   and must not tell the model to dispatch a subagent. Edit it by hand if it differs.
+6. Restart any open Claude Code sessions so they pick up the hooks and skills.
+
 ## Notes
 
 - `artifacts/` is a snapshot of build output, committed so the add-on works without a build.
