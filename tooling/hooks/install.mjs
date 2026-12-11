@@ -41,7 +41,13 @@ export const REGISTRY = [
   ['SubagentStart', null, 'handoff-required.mjs', 5],
   ['SubagentStop', null, 'handoff-required.mjs', 5],
   ['Stop', null, 'handoff-ledger.mjs', 5],
-  ['Stop', null, 'handoff-required.mjs', 10]
+  ['Stop', null, 'handoff-required.mjs', 10],
+  // TEMPORARY (M3 of token-economizer-integration, removed in M4): shape-only payload capture.
+  ['SessionStart', null, 'payload-probe.mjs', 5],
+  ['UserPromptSubmit', null, 'payload-probe.mjs', 5],
+  ['PostToolUse', 'Bash|PowerShell', 'payload-probe.mjs', 5],
+  ['PostToolUseFailure', 'Bash|PowerShell', 'payload-probe.mjs', 5],
+  ['Stop', null, 'payload-probe.mjs', 5]
 ]
 
 const isOurs = h => h && typeof h.command === 'string' && h.command.includes(MARK)

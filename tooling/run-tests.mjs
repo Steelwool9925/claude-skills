@@ -22,5 +22,6 @@ import './hooks/handoff-required.test.mjs'
 import './hooks/redactor.test.mjs'
 import './hooks/ignore-redirect.test.mjs'
 import './hooks/secret-write-guard.test.mjs'
+import './hooks/payload-probe.test.mjs'
 
 process.exit(await run())
