@@ -224,6 +224,44 @@ export function turnSamples (text, carry = null) {
   return { samples, carry: { promptId: cur.promptId, ids: cur.ids } }
 }
 
+/**
+ * Output tokens of the turn `promptId` in the LAST `maxBytes` of `file`: `{ tokens, complete }`. Only the
+ * tail is read, so a hook never parses more than the budget. Lines before the first user entry are
+ * dropped (they belong to an earlier, cut-off turn). `complete` is true only when the whole turn is in
+ * the slice: the file was read from its start, or an earlier turn's entry precedes this turn's first.
+ * Mid-turn callers may ignore `complete` (an undercount is the safe direction); Stop must not.
+ */
+export function turnTokens (file, promptId, maxBytes) {
+  const none = { tokens: 0, complete: false }
+  if (!file || !promptId) return none
+  let fd
+  try {
+    fd = fs.openSync(file, 'r')
+    const size = fs.fstatSync(fd).size
+    const start = Math.max(0, size - maxBytes)
+    const buffer = Buffer.alloc(size - start)
+    const read = fs.readSync(fd, buffer, 0, buffer.length, start)
+    let text = buffer.toString('utf8', 0, read)
+    if (start > 0) text = text.slice(text.indexOf('\n') + 1) // the first line is cut in half
+    const lines = text.split('\n')
+    let first = -1
+    let firstPid = null
+    for (let i = 0; i < lines.length; i++) {
+      if (!lines[i].includes('"promptId"')) continue
+      try {
+        const e = JSON.parse(lines[i])
+        if (e && e.type === 'user' && e.isSidechain !== true && typeof e.promptId === 'string' && e.promptId) { first = i; firstPid = e.promptId; break }
+      } catch { /* partial or junk line */ }
+    }
+    if (first === -1) return none
+    const folded = turnSamples(lines.slice(first).join('\n'))
+    if (folded.carry.promptId !== promptId) return none
+    return { tokens: sumIds(folded.carry.ids), complete: start === 0 || firstPid !== promptId }
+  } catch { return none } finally {
+    if (fd !== undefined) try { fs.closeSync(fd) } catch { /* ignore */ }
+  }
+}
+
 /** Reads up to `maxBytes` of complete lines of `file` from `offset`. `{ text, offset, eof }`. */
 function readSlice (file, offset, maxBytes) {
   const fd = fs.openSync(file, 'r')

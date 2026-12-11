@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import {
   LOOP_DEFAULTS, failureSignature, signatureHash, pathKey, assessTurn, nudgeText, percentile, envelopeFrom,
-  findGitDir, ensureLearned, loadEnvelope, addLiveSample, turnSamples, seedStep, seed
+  findGitDir, ensureLearned, loadEnvelope, addLiveSample, turnSamples, turnTokens, seedStep, seed
 } from './loop-guard.mjs'
 
 const tmp = p => fs.mkdtempSync(path.join(os.tmpdir(), p))
@@ -333,4 +333,49 @@ test('loop-guard: seed over a missing history folder finishes cleanly', () => {
   const out = seed(r, path.join(r, 'nope'), {})
   assert.equal(out.done, true)
   assert.equal(seed(r, path.join(r, 'nope'), {}).done, true)
+})
+
+// ------------------------------------------------------------------ turnTokens (tail read)
+
+const trFile = (...entries) => { const f = path.join(tmp('lg-tt-'), 's.jsonl'); fs.writeFileSync(f, jl(...entries)); return f }
+
+test('loop-guard: turnTokens sums the named turn, de-duplicated, from a whole-file read', () => {
+  const f = trFile(user('p0'), asst('a', 5), user('p1'), asst('m1', 10), asst('m1', 30), user('p1'), asst('m2', 5))
+  assert.deepEqual(turnTokens(f, 'p1', 1e6), { tokens: 35, complete: true })
+  assert.deepEqual(turnTokens(f, 'p0', 1e6), { tokens: 0, complete: false }) // not the latest turn
+  assert.deepEqual(turnTokens(f, 'zzz', 1e6), { tokens: 0, complete: false })
+})
+
+test('loop-guard: turnTokens reports an incomplete turn when the tail starts inside it', () => {
+  const lines = [user('p0'), asst('old', 5), user('p1')]
+  for (let i = 0; i < 50; i++) lines.push(asst(`m${i}`, 10), user('p1'))
+  const f = trFile(...lines)
+  const small = turnTokens(f, 'p1', 700)
+  assert.equal(small.complete, false)
+  assert.ok(small.tokens > 0 && small.tokens < 500) // an undercount, never an overcount
+  assert.deepEqual(turnTokens(f, 'p1', 1e6), { tokens: 500, complete: true })
+})
+
+test('loop-guard: turnTokens is complete when an earlier turn precedes it inside the slice', () => {
+  const f = trFile(user('p0'), asst('a', 5), user('q'), asst('x', 9), user('p1'), asst('b', 7))
+  const text = fs.readFileSync(f, 'utf8')
+  const budget = text.length - text.indexOf('{"type":"assistant","message":{"id":"a"') // starts mid-p0: q precedes p1 in the slice
+  assert.deepEqual(turnTokens(f, 'p1', budget), { tokens: 7, complete: true })
+})
+
+test('loop-guard: turnTokens does not blame an earlier turn cut-off tail on the current turn', () => {
+  const lines = [user('p0'), asst('a', 1000), asst('b', 1000), user('p1'), asst('c', 7)]
+  const f = trFile(...lines)
+  const text = fs.readFileSync(f, 'utf8')
+  const budget = text.length - text.indexOf('{"type":"assistant","message":{"id":"b"') // starts mid-p0
+  assert.equal(turnTokens(f, 'p1', budget).tokens, 7)
+})
+
+test('loop-guard: turnTokens is safe on missing files and junk', () => {
+  assert.deepEqual(turnTokens(path.join(os.tmpdir(), 'nope-nope.jsonl'), 'p', 100), { tokens: 0, complete: false })
+  assert.deepEqual(turnTokens(null, 'p', 100), { tokens: 0, complete: false })
+  assert.deepEqual(turnTokens(trFile(user('p1')), '', 100), { tokens: 0, complete: false })
+  const f = path.join(tmp('lg-tt-'), 'j.jsonl')
+  fs.writeFileSync(f, '{broken\n\n')
+  assert.deepEqual(turnTokens(f, 'p', 100), { tokens: 0, complete: false })
 })

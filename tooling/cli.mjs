@@ -29,7 +29,8 @@ const MODULES = {
   ledger: () => import(libUrl('ledger.mjs')),
   roadmap: () => import(libUrl('roadmap.mjs')),
   redactor: () => import(libUrl('redactor.mjs')),
-  'token-cost': () => import(libUrl('token-cost.mjs'))
+  'token-cost': () => import(libUrl('token-cost.mjs')),
+  'loop-guard': () => import(libUrl('loop-guard.mjs'))
 }
 
 export function parseSpec (spec) {
