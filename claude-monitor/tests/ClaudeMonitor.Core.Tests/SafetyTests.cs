@@ -29,15 +29,27 @@ public class SafetyTests : IDisposable
     }
 
     [Fact]
-    public void Window_cap_applies_across_keys()
+    public void Window_cap_applies_per_key()
     {
         var r = new RateLimiter(TimeSpan.Zero, 3, TimeSpan.FromMinutes(10));
         Assert.True(r.TryAcquire("a", T, out _));
-        Assert.True(r.TryAcquire("b", T.AddSeconds(1), out _));
-        Assert.True(r.TryAcquire("c", T.AddSeconds(2), out _));
-        Assert.False(r.TryAcquire("d", T.AddSeconds(3), out var why));
+        Assert.True(r.TryAcquire("a", T.AddSeconds(1), out _));
+        Assert.True(r.TryAcquire("a", T.AddSeconds(2), out _));
+        Assert.False(r.TryAcquire("a", T.AddSeconds(3), out var why));
         Assert.Equal("rate limit", why);
-        Assert.True(r.TryAcquire("d", T.AddMinutes(11), out _));
+        Assert.True(r.TryAcquire("a", T.AddMinutes(11), out _));
+    }
+
+    [Fact]
+    public void Window_cap_is_not_shared_between_switch_and_clear_keys()
+    {
+        // Regression (live 2026-12-11 08:23): two handoff cycles inside 10 min used 4 slots of one shared budget of 3,
+        // so the second cycle's /clear was skipped with "rate limit" and the model was never restored.
+        var r = new RateLimiter(TimeSpan.FromSeconds(60), 3, TimeSpan.FromMinutes(10));
+        Assert.True(r.TryAcquire("switch:42", T, out _));
+        Assert.True(r.TryAcquire("42", T.AddSeconds(60), out _));
+        Assert.True(r.TryAcquire("switch:42", T.AddMinutes(7), out _));
+        Assert.True(r.TryAcquire("42", T.AddMinutes(7).AddSeconds(70), out _));
     }
 
     [Fact]
