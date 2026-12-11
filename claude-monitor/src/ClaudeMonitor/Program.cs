@@ -13,6 +13,7 @@ if (instance is null)
 var startedAt = DateTimeOffset.UtcNow;
 var log = new DecisionLog(Path.Combine(opt.DataDir, "decisions.jsonl"));
 var acted = new ActedStore(Path.Combine(opt.DataDir, "acted.txt"));
+var switches = new ModelSwitchStore(Path.Combine(opt.DataDir, "model-switch.json"));
 var registry = new SessionRegistry(Path.Combine(opt.DataDir, "sessions"));
 var pausePath = Path.Combine(opt.DataDir, "PAUSE");
 
@@ -29,7 +30,10 @@ var orchestrator = new Orchestrator(
     () => File.Exists(pausePath),
     () => registry.Load(IsAlive),
     path => File.Exists(path) ? new FileInfo(path).Length : 0,
-    new OrchestratorOptions(!opt.Live, opt.ConfirmTimeout, TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(1)));
+    new OrchestratorOptions(!opt.Live, opt.ConfirmTimeout, TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(1),
+        PostModelSwitchDelay: TimeSpan.FromSeconds(5), WriteNowConfirm: TimeSpan.FromSeconds(30)),
+    switches,
+    TranscriptProbe.HasTextSince);
 
 var detectorOptions = new DetectorOptions(opt.Quiet);
 var tails = new Dictionary<string, SessionTail>();
@@ -43,6 +47,9 @@ while (!cts.IsCancellationRequested)
 {
     try
     {
+        // A switch entry past its TTL is never applied (a reused pid must not inherit it): say loudly that a restore was lost.
+        foreach (var (pid, e) in switches.TakeExpired(DateTimeOffset.UtcNow))
+            log.Write(e.SessionId, "error", $"model restore expired for pid {pid}; the default model may still be haiku (saved original: {e.Model})");
         var sessions = registry.Load(IsAlive);
         foreach (var gone in tails.Keys.Where(id => sessions.All(s => s.SessionId != id)).ToList()) tails.Remove(gone);
 
@@ -53,7 +60,12 @@ while (!cts.IsCancellationRequested)
             tail.Poll();
             var d = Detector.Evaluate(tail.Entries, tail.LastWrite, DateTimeOffset.UtcNow, detectorOptions);
             if (d.Kind == DetectKind.Fire && !acted.Has(d.MessageUuid!))
-                await orchestrator.HandleAsync(s, d, tail.Length, cts.Token);
+            {
+                if (d.Phrase == DetectPhrase.Switch)
+                    await orchestrator.HandleSwitchAsync(s, d, tail.Length, tail.Entries, cts.Token);
+                else
+                    await orchestrator.HandleAsync(s, d, tail.Length, cts.Token, tail.Entries);
+            }
         }
     }
     catch (OperationCanceledException) { break; }

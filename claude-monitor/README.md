@@ -5,6 +5,15 @@ for Claude Code terminal sessions: when a session's closing message tells you to
 usually to read a handoff file), the monitor sends `/clear`, then tells the fresh session to read
 the handoff.
 
+It also drives the **model switch** for the ~200k handoff: when the session says the exact line
+`Handoff: switching model.`, the monitor saves the session's model, sends `/model haiku` and
+`Write the handoff now.`; after the handoff and `/clear` it restores the saved model with
+`/model <id>` before the read-handoff line. The saved model lives in `model-switch.json` in the data
+dir (keyed by Claude pid, 30 minute TTL). `/model` persists as your default, so if a restore is lost the
+decision log says so ("default model may still be haiku"). Design:
+[`docs/superpowers/specs/2026-12-10-claude-monitor-model-switch-design.md`](docs/superpowers/specs/2026-12-10-claude-monitor-model-switch-design.md)
+(section 10 wins); spike results in `docs/spike-findings.md`.
+
 Full design: [`docs/superpowers/specs/2026-10-14-claude-monitor-design.md`](docs/superpowers/specs/2026-10-14-claude-monitor-design.md).
 Injection spike results: [`docs/spike-findings.md`](docs/spike-findings.md).
 

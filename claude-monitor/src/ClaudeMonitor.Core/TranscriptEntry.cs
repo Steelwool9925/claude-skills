@@ -8,4 +8,5 @@ public sealed record TranscriptEntry(
     string Text,
     string? StopReason,
     IReadOnlyList<string> ToolUseIds,
-    IReadOnlyList<string> ToolResultIds);
+    IReadOnlyList<string> ToolResultIds,
+    string? Model = null);

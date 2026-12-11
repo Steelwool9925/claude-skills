@@ -3,8 +3,7 @@
   "ceiling": { "tokens": 350000, "nearMargin": 40000 },
   "handoff": {
     "enforce": true,
-    "mainWrite": false,
-    "agentWaitMs": 300000,
+    "switchModel": { "enabled": true, "thresholdTokens": 200000, "haikuWindowTokens": 250000, "headroomTokens": 30000 },
     "maxBlocks": 8,
     "sections": [
       { "name": "pacing rule", "pattern": "pacing" },

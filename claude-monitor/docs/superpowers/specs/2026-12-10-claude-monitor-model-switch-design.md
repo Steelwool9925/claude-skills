@@ -1,7 +1,7 @@
 # Claude Monitor — Model-Switch Handoff — Design
 
 Date: 2026-12-10
-Status: Draft for user review
+Status: Draft, spike answered 2026-12-11 (section 10 supersedes earlier text where they differ)
 Builds on: `2026-10-14-claude-monitor-design.md` (the existing `/clear` + read-handoff pipeline).
 Also touches: `tooling/hooks/handoff-required.mjs` (hook #15) and `tooling/hooks/hooks.config.json`,
 both outside this skill's own folder.
@@ -205,3 +205,29 @@ against a real console):
   inserted model-restore step. No new end-to-end/integration infra beyond what the project already
   has (dummy echo console, then real `claude` in a scratch folder, per the original design's
   Testing section).
+
+## 10. Amendments (2026-12-11: spike results and review)
+
+These supersede earlier sections where they differ. Spike evidence is in `claude-monitor/docs/spike-findings.md` ("Model-switch spike").
+
+**10.1 Spike answers (section 8 is closed).**
+- `/model haiku` applies on Enter; no picker.
+- `/model` takes the raw `message.model` value; store it verbatim, no alias mapping.
+- `/clear` keeps the model, so the restore is required and goes after `/clear`.
+- `/model` persists as the user's default for every new session. Between the switch and the restore, any new session starts on Haiku; a lost restore leaves the default on Haiku. A lost or expired restore must be logged loudly ("default model may still be haiku"), never swept silently.
+- A prompt injected 2 s after `/model` was lost. Replace the fixed 1 s `PostModelSwitchDelay` (6.4) with: wait, inject "Write the handoff now.", confirm a new user entry appears in the transcript, retry once if not, then log and continue on the current model if still absent. Start at 5 s and tune.
+- Haiku (`claude-haiku-5-5`) has a 250k window. At a ~200k threshold only ~50k is left for the write. Doubling the work window (e.g. 400k) cannot be carried by Haiku, so the work threshold must stay below Haiku's window minus write headroom.
+
+**10.2 Hook state (replaces the "Add" and "Stop handling" bullets of section 5).**
+- Add `switchPending` (set when the announce block fires). While it is set, Stop stays silent: after the announce block the model's reply ends the turn, and without this the next Stop would block with write instructions and the work model would write the handoff before the daemon can switch.
+- `UserPromptSubmit` clears `switchPending` (the injected write-now prompt, or any user prompt if the daemon is absent, which degrades to writing on the current model). Optionally return the write instructions as context on that prompt.
+- `switchAnnounced` resets only on a fresh `SessionStart` (not compact or resume), never on the invalid-handoff block path where `clearAnnounced` resets; otherwise every write block would re-announce.
+- Tests: announce; the `stop_hook_active` Stop is silent; the `UserPromptSubmit` arrives; Stop blocks with the write instructions; handoff becomes valid; "Run /clear." is announced; the next Stop is allowed. Plus the daemon-absent path.
+
+**10.3 Daemon.**
+- Do the 6.4 model check inside the existing `HandleAsync`, before injecting `/clear`: the "Run /clear." entry is the write turn's last assistant entry.
+- When capturing the original model, walk back to the last assistant entry whose `model` starts with `claude-` (skip any placeholder).
+
+**10.4 Context-size config.** Add `handoff.switchModel` to `hooks.config.json`: `thresholdTokens` (200000), `haikuWindowTokens` (250000), `headroomTokens` (30000). OPEN DECISION: also use it as a gate (skip the switch and write on the current model when `thresholdTokens + headroomTokens > haikuWindowTokens`), or document only. The threshold hook itself is user-level and not editable here.
+
+**10.5 Deploy order.** Restart the daemon on the new binaries first (it is backward-compatible with the old hook), then install the hooks. Hooks without the new daemon leave sessions waiting on the switch phrase.

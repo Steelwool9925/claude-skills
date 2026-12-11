@@ -44,3 +44,14 @@ Claude itself maintains `~/.claude/sessions/<claude pid>.json`:
 - claude-kevin: PASS (hook registers the real claude.exe pid, not the .cmd wrapper).
 - Typing guard (Review Focus 3): PASS. After the trigger, submitting `x` inside the 15s quiet window produced no action (message no longer last entry). With no `x`, the daemon acts exactly 15s after the reply.
 - Operating note: the agent's auto-mode classifier blocks the agent from injecting into sessions or starting the `--live` daemon; the user ran those steps and typed triggers by hand.
+
+## Model-switch spike (2026-12-11, scratch session, claude 2.1.345)
+Probe: `inject.exe` into a scratch `claude` (cwd outside the repo), reading `message.model` from the transcript.
+1. **`/model haiku` + Enter applies directly.** No picker, no swallowed Enter. The next reply came from `claude-haiku-5-5`.
+2. **A prompt injected 2 s after `/model haiku` was lost** (no user entry, no reply). The same prompt sent alone, later, worked. So the post-`/model` delay (spec 6.4, proposed 1 s) is too short. The value that works was not measured; the build must confirm the prompt landed (a new user entry in the transcript) and retry once.
+3. **`/model` accepts the raw `message.model` value.** `/model claude-sonnet-5-5` restored Sonnet, and later replies came from `claude-sonnet-5-5`. No alias mapping is needed. The value seen had no long-context suffix.
+4. **`/clear` keeps the model.** The new session (new session id, same pid) answered on `claude-haiku-5-5`. The restore step is required, and goes after `/clear`.
+5. **`/model` persists as the user's default.** A fresh `claude` started after `/exit` answered on `claude-haiku-5-5`. While a switch is in flight, every new session starts on Haiku; a lost restore changes the default for all sessions.
+6. **Haiku (`claude-haiku-5-5`) context window: 250k** (read from `/context`). At a ~200k threshold only ~50k remains for writing the handoff. A 400k work window cannot be carried by Haiku.
+7. Not verified: the window size after restoring Sonnet (`/context` not reported), and whether `message.model` ever carries a long-context suffix. No `<synthetic>` model entries were seen in 3 scratch transcripts (0 of 39 assistant entries); the build still skips any model that does not start with `claude-`.
+Caveat: the later scratch transcript also holds extra assistant turns (it ran some `spike.ps1` steps itself), so the restore (`rawid`) is evidenced by all later replies being `claude-sonnet-5-5`, not by one clean timestamp.
