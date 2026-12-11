@@ -10,7 +10,7 @@ Generated: 2026-12-10 (ec6b868)
 - `claude-monitor/src/ClaudeMonitor.Inject/Program.cs` — the short-lived `inject.exe` helper: attaches to the Claude console and writes input via Win32 calls
 - `claude-monitor/src/ClaudeMonitor.Core/Detector.cs` — decides whether the latest assistant message asks for `/clear`, ignoring harness-written entries
 - `claude-monitor/src/ClaudeMonitor.Core/ClearPrompt.cs` — the text rules that recognise a `/clear` request in a closing message
-- `claude-monitor/src/ClaudeMonitor.Core/HandoffResolver.cs` — finds the handoff file to read; only files in a `.claude/handoff` folder may be named
+- `claude-monitor/src/ClaudeMonitor.Core/HandoffResolver.cs` — finds the handoff file to read; only files in a `.claude/handoff` folder may be named; with no path named, falls back to the newest `.md` in `<cwd>/.claude/handoff` or `~/.claude/handoff/<project-slug>[--suffix].md`
 - `claude-monitor/src/ClaudeMonitor.Core/Orchestrator.cs` — act on a detection once: rate-limit, confirm, send `/clear`, then the read-handoff line
 - `claude-monitor/src/ClaudeMonitor.Core/SwitchPrompt.cs` — recognises the hook's `Handoff: switching model.` line (strict: short message, ends on that line)
 - `claude-monitor/src/ClaudeMonitor.Core/ModelSwitchStore.cs` — `model-switch.json`: the model saved before the Haiku switch, keyed by Claude pid, 30 minute TTL
