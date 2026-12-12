@@ -4,7 +4,6 @@ __pycache__/
 # Claude Code pipeline artifacts
 .claude/plans/
 .claude/reports/
-.claude/pigeon/
 .claude/learned/
 .claude/roadmap.md
 changes.md
