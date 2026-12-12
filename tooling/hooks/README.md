@@ -7,8 +7,8 @@ output, so a buggy hook can never lock you out of the tool that would fix it. Tw
 its three folders (see "Redacted reads").
 
 ```bash
-node tooling/hooks/install.mjs             # copy to ~/.claude/skills/tooling/hooks + register (idempotent, backs up settings.json)
-node tooling/hooks/install.mjs --check     # verify registration and files
+node tooling/hooks/install.mjs             # copy hooks + the support files they import, and register (idempotent, backs up settings.json)
+node tooling/hooks/install.mjs --check     # verify registration, hook files and support files (exit 1 if any is missing)
 node tooling/hooks/install.mjs --uninstall # remove only our entries
 node tooling/run-tests.mjs                 # includes the hook tests
 ```
@@ -62,7 +62,7 @@ Masked output may be used; the original files stay off limits, and never copy a 
 
 These two hooks come from the token-economizer integration and follow the same rules, which any change must keep:
 
-- **Fail open.** Any error, missing file or bad input exits 0 with no output. The installed copy needs `../lib/` beside it; without it each hook is a silent no-op, so check `~/.claude/skills/tooling/lib/loop-guard.mjs` and `repo-facts.mjs` exist after installing.
+- **Fail open.** Any error, missing file or bad input exits 0 with no output. The installed copy needs the files in `SUPPORT_FILES` (`install.mjs`: `cli.mjs`, `lib/loop-guard.mjs`, `repo-facts.mjs`, `token-cost.mjs`, `complexity-scoring.mjs`, `redactor.mjs`, `config/complexity-scoring.json`) under `~/.claude/skills/tooling/`; without them hooks #17 and #18 are silent no-ops. `install.mjs` copies them and `--check` fails when one is missing.
 - **No network and no model calls**, in the hooks and in the libs. Rules only.
 - **Redirect only.** #17 adds context; it never denies, blocks Stop or edits a tool call. #18 only adds context at SessionStart.
 - **Project-local state.** Everything learned lives under `<project>/.claude/learned/` (git-excluded) or the per-session hook state dir (`<os tmp>/claude-skill-hooks`); nothing is written to `~/.claude`.
@@ -82,4 +82,4 @@ These two hooks come from the token-economizer integration and follow the same r
 - #17 and #18 rely on the `prompt_id` and `PostToolUseFailure` payload fields Claude Code sends; if a future version drops them the hooks degrade to silence, not to errors.- #18's secret check is heuristic and errs toward dropping: a harmless command with a secret-looking argument (for example `--token-count 5`) is never learned. A secret passed in a form no rule recognises can still be staged in the git-excluded candidates file; the user sees the exact text at `promote` time and must reject it.
 - #9 infers the active skill from slash prompts and the Skill tool. A stale marker expires after 12h.
 - #6 assumes the ceiling is per milestone, closed by an `APPROVED` ledger line.
-- Hook scripts in `~/.claude/skills/tooling/hooks/` are a copy; re-run `install.mjs` after changing them, and after every pull that touches `tooling/hooks/`. Run it from the checkout with the newest hook files (it copies the whole folder, so an older branch overwrites newer files). The full post-pull checklist (daemon rebuild, skills, the user-level threshold hook) is in `claude-monitor/README.md`, "Update after pulling new changes".
+- Hook scripts in `~/.claude/skills/tooling/hooks/` are a copy; re-run `install.mjs` after changing them, and after every pull that touches `tooling/hooks/`. Run it from the checkout with the newest hook files (it copies the whole hooks folder and the support files, so an older branch overwrites newer ones). The full post-pull checklist (daemon rebuild, skills, the user-level threshold hook) is in `claude-monitor/README.md`, "Update after pulling new changes".

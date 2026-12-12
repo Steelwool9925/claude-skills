@@ -9,6 +9,8 @@
 // Safety: settings.json is backed up beside itself first, only entries whose command contains
 // `/tooling/hooks/` are ever touched, other hooks are preserved, and the result is JSON.parse'd
 // before and after the write. Anything off aborts with the original file untouched.
+// Besides the hooks it copies the files they import (SUPPORT_FILES, under the hooks folder's parent):
+// without them hooks #17 and #18 are silent no-ops, so `--check` fails when they are missing.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -50,6 +52,22 @@ export const REGISTRY = [
   ['PostToolUseFailure', 'Bash|PowerShell', 'repo-facts.mjs', 5]
 ]
 
+// Files outside hooks/ that the installed hooks and `cli.mjs` need, relative to the tooling folder (the
+// parent of the hooks folder, in the repo and in the install target alike). Hooks import them with a
+// try/catch and silently do nothing when they are absent, so a fresh install must copy them and
+// `--check` must flag them. Closure: hooks/loop-guard -> lib/loop-guard; hooks/repo-facts -> lib/repo-facts
+// (-> lib/loop-guard, hooks/redactor); hooks/ceiling-guard -> lib/token-cost -> lib/complexity-scoring -> config.
+export const SUPPORT_FILES = [
+  'cli.mjs',
+  'lib/loop-guard.mjs',
+  'lib/repo-facts.mjs',
+  'lib/token-cost.mjs',
+  'lib/complexity-scoring.mjs',
+  'lib/redactor.mjs',
+  'config/complexity-scoring.json'
+]
+const TOOLING_DIR = path.dirname(HOOKS_DIR)
+
 const isOurs = h => h && typeof h.command === 'string' && h.command.includes(MARK)
 
 /** Returns a copy of `settings` with all of our hooks removed (and empty groups pruned). */
@@ -88,17 +106,28 @@ export function check (settings, dest) {
     if (!have.has(`${ev}|${matcher || ''}|${cmd(script)}`)) problems.push(`not registered: ${ev} ${matcher || '(all)'} -> ${script}`)
     if (!fs.existsSync(path.join(dest, script))) problems.push(`missing file: ${path.join(dest, script)}`)
   }
+  for (const rel of SUPPORT_FILES) {
+    const file = path.join(path.dirname(dest), rel)
+    if (!fs.existsSync(file)) problems.push(`missing file: ${file} (the hooks that import it silently do nothing without it)`)
+  }
   if (settings.allowManagedHooksOnly) {
     problems.push('note: allowManagedHooksOnly is true. If hooks do not fire in a fresh session, this setting is why: it is meant for managed policy, and some builds apply it to user settings too.')
   }
   return problems
 }
 
-function copyHooks (dest) {
+/** Copies the hook scripts to `dest` and the support files (see SUPPORT_FILES) beside it, under `dirname(dest)`. */
+export function copyHooks (dest) {
   fs.mkdirSync(dest, { recursive: true })
   for (const f of fs.readdirSync(HOOKS_DIR)) {
     const src = path.join(HOOKS_DIR, f)
     if (fs.statSync(src).isFile()) fs.copyFileSync(src, path.join(dest, f))
+  }
+  const base = path.dirname(dest)
+  for (const rel of SUPPORT_FILES) {
+    const to = path.join(base, rel)
+    fs.mkdirSync(path.dirname(to), { recursive: true })
+    fs.copyFileSync(path.join(TOOLING_DIR, rel), to)
   }
 }
 
@@ -131,7 +160,7 @@ function main () {
     throw new Error('written settings.json did not parse; restored the backup')
   }
   console.log(`${has('--uninstall') ? 'removed' : 'registered'} ${REGISTRY.length} hook entries. backup: ${backup}`)
-  if (!has('--uninstall')) console.log(`hooks copied to ${dest}`)
+  if (!has('--uninstall')) console.log(`hooks copied to ${dest}; support files (${SUPPORT_FILES.length}) copied under ${path.dirname(dest)}`)
 }
 
 if (isMain(import.meta.url)) main()
