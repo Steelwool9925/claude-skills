@@ -76,8 +76,11 @@ const PLACEHOLDER = /^["']?(?:\$|%|<|\{\{|\[|\*+["']?$)/ // $VAR, ${VAR}, %VAR%,
 /**
  * Secret shapes the text scanner does not see on a command line, errs toward flagging: a `NAME=value` whose
  * NAME looks secret, a long option whose name looks secret given a value (`--password x`, `--token=x`), and
- * `Bearer` / `Basic` credentials. A placeholder value (`$VAR`, `<token>`) is not a secret. A harmless option
- * such as `--token-count 5` is flagged too: a dropped candidate costs one missed fact.
+ * `Bearer` / `Basic` credentials. This function alone treats a placeholder value (`$VAR`, `<token>`) as not a
+ * secret. `unsafe` also runs the PR 1 redactor (`scanSecrets`), which weakly flags some `NAME=<placeholder>`
+ * assignments with a secret-looking NAME (`DB_PASSWORD=%DB_PASSWORD%`, `GH_TOKEN=$GH_TOKEN`), so those are
+ * dropped too, while others (`API_KEY=$API_KEY`, `--password <pw>`) pass. A harmless option such as
+ * `--token-count 5` is flagged too: a dropped candidate costs one missed fact.
  */
 export function commandSecret (text) {
   const s = String(text == null ? '' : text)

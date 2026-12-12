@@ -79,6 +79,14 @@ test('repo-facts: unsafe also flags secret-named env prefixes, secret options an
   for (const c of passed) assert.equal(RF.unsafe(c), false, `should pass: ${c}`)
 })
 
+test('repo-facts: unsafe drops some placeholder assignments too, because the redactor weakly flags them', () => {
+  // commandSecret alone accepts these placeholders; scanSecrets (PR 1 redactor) flags them, so unsafe errs toward dropping.
+  for (const c of ['DB_PASSWORD=%DB_PASSWORD% npm test', 'GH_TOKEN=$GH_TOKEN npm test']) {
+    assert.equal(RF.commandSecret(c), false, `commandSecret should accept the placeholder: ${c}`)
+    assert.equal(RF.unsafe(c), true, `unsafe should still drop: ${c}`)
+  }
+})
+
 // ------------------------------------------------------------------ pairing
 
 test('repo-facts: pairStep pairs a failure with a later success of the same program and different args', () => {
