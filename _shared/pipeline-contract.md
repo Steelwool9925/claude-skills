@@ -312,8 +312,19 @@ Every skill's `SKILL.md` frontmatter uses these fields:
 | `when_to_use` | the triggers that should load it |
 | `argument-hint` | arguments shown after the command |
 | `allowed-tools` | tools usable without a prompt |
+| `tools-needed` | optional: the tools the skill is designed to use (see below) |
 | `disable-model-invocation: true` | set on slash-only skills so the model never fires them itself |
 
+- **`tools-needed` is not `allowed-tools`.** `allowed-tools` is a permission list Claude Code enforces;
+  `tools-needed` is documentation that a report checks. It is a comma-separated list of tool names, the
+  same format as `allowed-tools`, and it is optional (a skill without it reports `no-manifest`, never an
+  error). List the tools the skill uses on its ordinary path: tools used only as a last resort or only
+  in one mode are left out and show up as `undeclared` when they are used. Write names as they appear in
+  a transcript (`Bash`, `AskUserQuestion`, `mcp__<server>`; a bare MCP server name covers its tools, and
+  a trailing `*` is a prefix). Do not list `Skill` (it is the invocation mechanism and is never
+  reported). `node ~/.claude/skills/tooling/cli.mjs tool-usage.report '["<project root>", ["<skill>"]]'`
+  diffs what a skill used against this list, from the project's transcripts, and writes nothing. Only
+  `name` and `description` are linted; this field is not.
 - `description` + `when_to_use` together stay **under 1,536 characters**.
 - **No `model:` field.** A skill runs in the calling session's model; model gating is done by the
   skill's own steps against `_shared/complexity-scoring.md`. `cleanup-crew` in particular has no
