@@ -27,7 +27,7 @@ export const LOOP_DEFAULTS = {
   maxSamples: 200,
   seedBudgetBytes: 1000000, // the most one seedStep call parses
   seedMinAgeMs: 600000, // a transcript touched more recently than this is a live session, not history
-  maxReadBytes: 262144, // the most one live read of the current transcript parses per call
+  maxReadBytes: 1048576, // the most one live read of the current transcript parses per call
   turnReadBudgetBytes: 2000000 // the most one Stop reads to measure its own turn; over it, no sample
 }
 
