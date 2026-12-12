@@ -237,6 +237,58 @@ based, and nothing here calls a model or the network.
 node ~/.claude/skills/tooling/cli.mjs token-cost.sessionCost '["<path to a session .jsonl>"]'
 ```
 
+## loop-guard
+
+`tooling/lib/loop-guard.mjs` — the rules behind hook #17 (`tooling/hooks/README.md`): detects a turn going in circles and
+keeps the per-project output-token envelope. No network, no model calls; it never blocks anything.
+
+- `assessTurn(turn, cfg, limit)` → whether a turn is stuck (churn, noise and repetition together, or tokens past
+  `limit x backstopFactor` with at least one signal); `nudgeText(assessment)` → the one-line redirect (counts only).
+- `envelopeFrom(samples, cfg)` → the limit: the `envelopePercentile` of past turns' output tokens, or `defaultEnvelopeTokens`
+  below `minSamples`. State lives in `<project>/.claude/learned/loop-envelope.json` (git-excluded).
+- `seedStep(project, cfg)` parses at most `seedBudgetBytes` of one past transcript per call and saves its progress;
+  `seed(root, transcriptDir, cfg)` is the one-off full run.
+- Defaults are `LOOP_DEFAULTS`, overridden by `loopGuard` in `tooling/hooks/hooks.config.json`.
+
+```
+node ~/.claude/skills/tooling/cli.mjs loop-guard.seed '["<project root>", "<transcript dir>"]'
+```
+
+## repo-facts
+
+`tooling/lib/repo-facts.mjs` — propose-only repo facts behind hook #18. Hooks only stage candidates in the git-excluded
+`<root>/.claude/learned/facts-candidates.json`; only `promote` (run by the user) writes the committed `<root>/.claude/facts.md`,
+and it refuses a candidate that is not ready (fewer than `minSessions` distinct sessions) or that carries a secret.
+
+- `list(root)` → candidates with their status and session count; `promote(root, id)` → writes the fact;
+  `reject(root, id)` → drops the candidate for good; `render(root)` → the capped text injected at session start.
+- Command text is stored literally (you review the exact text at promote time) after a secret scan. Config: `facts` in
+  `tooling/hooks/hooks.config.json`.
+
+```
+node ~/.claude/skills/tooling/cli.mjs repo-facts.list    '["<project root>"]'
+node ~/.claude/skills/tooling/cli.mjs repo-facts.promote '["<project root>","<id>"]'
+node ~/.claude/skills/tooling/cli.mjs repo-facts.reject  '["<project root>","<id>"]'
+```
+
+## tool-usage
+
+`tooling/lib/tool-usage.mjs` — report-only: which tools each skill used in a project's session transcripts, diffed against
+the optional `tools-needed:` frontmatter list in its SKILL.md. Writes nothing; calls no model and no network.
+
+- `report(root, skills, opts)` → `{ transcriptDir, files, skills: [{ skill, turns, tools, declared, undeclared, unused, status }],
+  unattributed, note }`. `status` is `ok`, `drift`, `no-manifest` (no `tools-needed`, never an error) or `unknown-skill`.
+- Attribution is per turn (one `promptId`): a slash command opening the turn (only when a SKILL.md resolves) or an earlier
+  `Skill` tool call. Calls before the invocation and in turns with no skill are `unattributed`. Tool calls are de-duplicated by
+  `tool_use` id. Subagent transcripts are not read. `Skill` is never reported as undeclared.
+- `tools-needed` is a comma list like `allowed-tools` but is not a permission list and is not linted. Last-resort or
+  one-mode tools are left off on purpose. Pilot manifests: `plan-feature`, `kevin`. Skill directories searched:
+  `<root>/.claude/skills`, `<root>`, `~/.claude/skills`. See "Frontmatter conventions" in `_shared/pipeline-contract.md`.
+
+```
+node ~/.claude/skills/tooling/cli.mjs tool-usage.report '["<project root>", ["kevin","plan-feature"]]'
+```
+
 ## Running the tests
 
 ```
