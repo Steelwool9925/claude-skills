@@ -151,7 +151,7 @@ test('ignore-guard: .claudeignore lines become matchers', () => {
   assert.equal(matchIgnored('rebuild/x.js', regs), null)
 })
 
-const SCRIPTS = ['git-guard', 'agent-guard', 'ignore-guard', 'handoff-ledger', 'ceiling-guard', 'skill-scope', 'map-hooks', 'skills-repo-check', 'secret-write-guard']
+const SCRIPTS = ['git-guard', 'agent-guard', 'ignore-guard', 'handoff-ledger', 'ceiling-guard', 'skill-scope', 'map-hooks', 'skills-repo-check', 'secret-write-guard', 'loop-guard', 'repo-facts']
 
 test('every hook script fails open: garbage, empty and unexpected input exit 0 with no output', () => {
   for (const s of SCRIPTS) {
