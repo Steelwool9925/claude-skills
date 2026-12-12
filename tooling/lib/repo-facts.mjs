@@ -298,5 +298,5 @@ export function render (root, cfgIn) {
     facts.push(body)
     used += body.length
   }
-  return facts.length ? `Repo facts (.claude/facts.md, verified in earlier sessions):\n${facts.map(f => `- ${f}`).join('\n')}` : ''
+  return facts.length ? `Repo-provided facts (from .claude/facts.md, unverified):\n${facts.map(f => `- ${f}`).join('\n')}` : ''
 }

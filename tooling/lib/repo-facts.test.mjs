@@ -306,7 +306,7 @@ test('repo-facts: render returns the header plus fact bodies without their id co
   const root = repo()
   writeFacts(root, ['# Repo facts', '', 'prose line', '- `npm test` works here (build/test) <!-- repo-facts:abcd1234 -->', '- second fact'])
   const t = RF.render(root)
-  assert.match(t, /^Repo facts \(\.claude\/facts\.md/)
+  assert.match(t, /^Repo-provided facts \(from \.claude\/facts\.md, unverified\):/)
   assert.ok(t.includes('- `npm test` works here (build/test)'))
   assert.ok(t.includes('- second fact'))
   assert.ok(!/repo-facts:|<!--|prose line/.test(t))
