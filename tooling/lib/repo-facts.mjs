@@ -15,7 +15,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { ensureLearned, findGitDir } from './loop-guard.mjs'
+import { ensureLearned, findGitDir, readJson, writeJsonAtomic } from './loop-guard.mjs'
 import { scanSecrets } from '../hooks/redactor.mjs'
 
 export const FACT_DEFAULTS = {
@@ -132,12 +132,12 @@ export const candidateId = (kind, from, to) => hash(`${kind}\0${from || ''}\0${t
 const candFile = dir => path.join(dir, 'facts-candidates.json')
 const emptyState = () => ({ v: 1, sessionCount: 0, sessions: [], candidates: {} })
 
+const saveState = (dir, state) => writeJsonAtomic(candFile(dir), state)
+
+/** The saved candidates; a corrupt file is moved aside to `facts-candidates.json.corrupt` and a fresh state returned. */
 function loadState (dir) {
-  try {
-    const s = JSON.parse(fs.readFileSync(candFile(dir), 'utf8'))
-    if (s && typeof s === 'object' && s.candidates && typeof s.candidates === 'object') return { ...emptyState(), ...s }
-  } catch { /* new or corrupt: start empty */ }
-  return emptyState()
+  const s = readJson(candFile(dir), null, v => v !== null && typeof v === 'object' && v.candidates !== null && typeof v.candidates === 'object')
+  return s ? { ...emptyState(), ...s } : emptyState()
 }
 
 function touchSession (state, sid) {
@@ -205,7 +205,7 @@ export function learn (root, ev, cfgIn) {
     if (c) { addRef(c.ok, ev.sessionId, cfg.maxSessionRefs); touch(c) }
   }
   prune(state, cfg)
-  fs.writeFileSync(candFile(dir), JSON.stringify(state))
+  saveState(dir, state)
   return { candidates: Object.keys(state.candidates).length }
 }
 
@@ -213,7 +213,7 @@ export function learn (root, ev, cfgIn) {
 
 export const isReady = (c, cfg) => c.status === 'live' && c.ok.length >= cfg.minSessions
 
-/** `[{ id, kind, text, sessions, failures, status, ready }]`, ready first. Read-only. */
+/** `[{ id, kind, text, sessions, failures, status, ready }]`, ready first. Writes nothing except moving a corrupt store aside. */
 export function list (root, cfgIn) {
   const cfg = withFactDefaults(cfgIn)
   const git = root && findGitDir(root)
@@ -255,7 +255,7 @@ export function promote (root, id, opts = {}) {
   const lead = text ? (text.endsWith('\n') ? '' : '\n') : HEADER
   fs.appendFileSync(file, `${lead}- ${c.text} <!-- repo-facts:${c.id} -->\n`)
   c.status = 'promoted'
-  fs.writeFileSync(candFile(dir), JSON.stringify(state))
+  saveState(dir, state)
   return { ok: true, id: c.id, text: c.text, file }
 }
 
@@ -268,7 +268,7 @@ export function reject (root, id) {
   const c = pick(state, String(id || ''))
   if (!c) return { ok: false, reason: 'no unique candidate with that id' }
   c.status = 'rejected'
-  fs.writeFileSync(candFile(dir), JSON.stringify(state))
+  saveState(dir, state)
   return { ok: true, id: c.id }
 }
 

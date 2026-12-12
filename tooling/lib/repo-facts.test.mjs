@@ -352,3 +352,46 @@ test('repo-facts: render honours cfg.maxFacts', () => {
   writeFacts(root, ['- a', '- b', '- c'])
   assert.equal(RF.render(root, { maxFacts: 2 }).split('\n').filter(l => l.startsWith('- ')).length, 2)
 })
+
+// ------------------------------------------------------------------ candidate store: atomic writes, corrupt backup
+
+test('repo-facts: a torn candidate store is moved aside, stays recoverable, and learning starts fresh', () => {
+  const root = repo()
+  ready(root, 2)
+  const before = fs.readFileSync(candPath(root), 'utf8')
+  const torn = before.slice(0, Math.floor(before.length / 2))
+  fs.writeFileSync(candPath(root), torn)
+  observe(root, null, 's9', 'npm run build', true)
+  assert.equal(fs.readFileSync(candPath(root) + '.corrupt', 'utf8'), torn)
+  assert.deepEqual(RF.list(root).map(c => c.text), ['`npm run build` works here (build/test)'])
+  assert.deepEqual(fs.readdirSync(path.dirname(candPath(root))).filter(n => n.endsWith('.tmp')), [])
+})
+
+test('repo-facts: promote and reject on a corrupt store refuse cleanly and write no facts.md', () => {
+  const root = repo()
+  ready(root, 3)
+  const id = only(root).id
+  fs.writeFileSync(candPath(root), '{"v":1,"candidates":{"x"')
+  assert.equal(RF.promote(root, id).ok, false)
+  assert.equal(fs.existsSync(factsPath(root)), false)
+  assert.ok(fs.existsSync(candPath(root) + '.corrupt'))
+  fs.writeFileSync(candPath(root), '')
+  assert.equal(RF.reject(root, id).ok, false)
+})
+
+test('repo-facts: a store of the wrong shape counts as corrupt', () => {
+  const root = repo()
+  ready(root, 1)
+  fs.writeFileSync(candPath(root), JSON.stringify({ v: 1, candidates: 'nope' }))
+  assert.deepEqual(RF.list(root), [])
+  assert.ok(fs.existsSync(candPath(root) + '.corrupt'))
+})
+
+test('repo-facts: promote, reject and learn leave no temp or backup file behind', () => {
+  const root = repo()
+  ready(root, 3)
+  RF.promote(root, only(root).id)
+  observe(root, null, 's7', 'npm run lint', true)
+  RF.reject(root, RF.list(root).find(c => c.text.includes('lint')).id)
+  assert.deepEqual(fs.readdirSync(path.dirname(candPath(root))).filter(n => /\.tmp$|\.corrupt$/.test(n)), [])
+})

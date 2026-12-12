@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import {
   LOOP_DEFAULTS, failureSignature, signatureHash, pathKey, assessTurn, nudgeText, percentile, envelopeFrom,
-  findGitDir, ensureLearned, loadEnvelope, addLiveSample, turnSamples, turnTokens, seedStep, seed
+  findGitDir, ensureLearned, loadEnvelope, addLiveSample, turnSamples, turnTokens, seedStep, seed, readJson, writeJsonAtomic
 } from './loop-guard.mjs'
 
 const tmp = p => fs.mkdtempSync(path.join(os.tmpdir(), p))
@@ -378,4 +378,86 @@ test('loop-guard: turnTokens is safe on missing files and junk', () => {
   const f = path.join(tmp('lg-tt-'), 'j.jsonl')
   fs.writeFileSync(f, '{broken\n\n')
   assert.deepEqual(turnTokens(f, 'p', 100), { tokens: 0, complete: false })
+})
+
+// ------------------------------------------------------------------ state files: atomic writes, corrupt backup
+
+const learnedFiles = r => fs.readdirSync(path.join(r, '.claude', 'learned'))
+
+test('loop-guard: a torn envelope is moved aside, its samples stay recoverable, and a fresh one is started', () => {
+  const root = repo()
+  const dir = ensureLearned(root)
+  const file = path.join(dir, 'loop-envelope.json')
+  const torn = '{"samples":[10,20,30],"livePrompts":["a","b"],"liveSess'
+  fs.writeFileSync(file, torn)
+  assert.deepEqual(loadEnvelope(root).samples, [])
+  assert.equal(fs.readFileSync(file + '.corrupt', 'utf8'), torn)
+  assert.ok(!fs.existsSync(file))
+  assert.equal(addLiveSample(root, { promptId: 'p1', sessionId: 's1', tokens: 500 }), true)
+  assert.deepEqual(loadEnvelope(root).samples, [500])
+  assert.equal(fs.readFileSync(file + '.corrupt', 'utf8'), torn) // later saves do not touch the backup
+})
+
+test('loop-guard: a newer corrupt file replaces the older backup', () => {
+  const root = repo()
+  const file = path.join(ensureLearned(root), 'loop-envelope.json')
+  fs.writeFileSync(file, '{"samples":[1')
+  loadEnvelope(root)
+  fs.writeFileSync(file, '{"samples":[2')
+  loadEnvelope(root)
+  assert.equal(fs.readFileSync(file + '.corrupt', 'utf8'), '{"samples":[2')
+})
+
+test('loop-guard: an empty or non-object envelope counts as corrupt; a missing one is not backed up', () => {
+  const root = repo()
+  const file = path.join(ensureLearned(root), 'loop-envelope.json')
+  assert.deepEqual(loadEnvelope(root).samples, [])
+  assert.ok(!fs.existsSync(file + '.corrupt'))
+  for (const bad of ['', '[1,2]', 'null', '7']) {
+    fs.writeFileSync(file, bad)
+    assert.deepEqual(loadEnvelope(root).samples, [])
+    assert.equal(fs.readFileSync(file + '.corrupt', 'utf8'), bad)
+    fs.rmSync(file + '.corrupt')
+  }
+})
+
+test('loop-guard: saving leaves no temp file and replaces the old content whole', () => {
+  const root = repo()
+  addLiveSample(root, { promptId: 'p1', sessionId: 's1', tokens: 100 })
+  addLiveSample(root, { promptId: 'p2', sessionId: 's1', tokens: 200 })
+  assert.deepEqual(loadEnvelope(root).samples, [100, 200])
+  assert.deepEqual(learnedFiles(root).filter(n => /\.tmp$|\.corrupt$/.test(n)), [])
+})
+
+test('loop-guard: writeJsonAtomic cleans up its temp file when the rename fails', () => {
+  const dir = tmp('lg-atomic-')
+  const target = path.join(dir, 'state.json')
+  fs.mkdirSync(target) // a directory in the way makes the rename fail
+  assert.throws(() => writeJsonAtomic(target, { a: 1 }))
+  assert.deepEqual(fs.readdirSync(dir), ['state.json'])
+})
+
+test('loop-guard: readJson honours a validator and leaves a missing or unreadable path alone', () => {
+  const dir = tmp('lg-readjson-')
+  const file = path.join(dir, 's.json')
+  fs.writeFileSync(file, '{"files":5}')
+  assert.equal(readJson(file, 'fb', v => typeof v.files === 'object'), 'fb')
+  assert.ok(fs.existsSync(file + '.corrupt'))
+  assert.equal(readJson(path.join(dir, 'missing.json'), 'fb'), 'fb')
+  assert.equal(readJson(dir, 'fb'), 'fb') // a directory cannot be read; not treated as corrupt
+  assert.ok(fs.existsSync(dir))
+})
+
+test('loop-guard: a torn seed file is moved aside and the seeder starts over', () => {
+  const root = repo()
+  const dir = ensureLearned(root)
+  const tdir = tmp('lg-hist-')
+  const hist = path.join(tdir, 'a.jsonl')
+  fs.writeFileSync(hist, jl(user('p1'), asst('m1', 40)))
+  const old = new Date(Date.now() - 3600e3)
+  fs.utimesSync(hist, old, old)
+  fs.writeFileSync(path.join(dir, 'loop-seed.json'), '{"done":false,"files":{"a.jsonl":{"offs')
+  const r = seedStep({ root, transcriptDir: tdir, currentTranscript: null })
+  assert.equal(r.file, 'a.jsonl')
+  assert.ok(fs.existsSync(path.join(dir, 'loop-seed.json.corrupt')))
 })

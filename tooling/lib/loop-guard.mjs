@@ -148,7 +148,37 @@ export function ensureLearned (root) {
   return dir
 }
 
-const readJson = (file, fallback) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) } catch { return fallback } }
+/**
+ * Writes JSON through a temp file and a rename, so a crash or a concurrent hook never leaves a torn file
+ * behind. Throws (after removing the temp file) when the write or the rename fails.
+ */
+export function writeJsonAtomic (file, value) {
+  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(value))
+    fs.renameSync(tmp, file)
+  } catch (e) {
+    try { fs.unlinkSync(tmp) } catch { /* nothing to clean up */ }
+    throw e
+  }
+}
+
+/**
+ * Reads a JSON state file. A missing file (or an unreadable one: locked, no permission) gives `fallback`
+ * and is left alone. A file that is not valid JSON, or that `isValid` rejects, is moved aside to
+ * `<file>.corrupt` (replacing an older one) so its content stays recoverable, and `fallback` is returned.
+ */
+export function readJson (file, fallback, isValid = v => v !== null && typeof v === 'object' && !Array.isArray(v)) {
+  let text
+  try { text = fs.readFileSync(file, 'utf8') } catch { return fallback }
+  try {
+    const v = JSON.parse(text)
+    if (isValid(v)) return v
+  } catch { /* fall through to quarantine */ }
+  try { fs.renameSync(file, `${file}.corrupt`) } catch { /* another hook moved it first */ }
+  return fallback
+}
+
 const envelopeFile = dir => path.join(dir, 'loop-envelope.json')
 const seedFile = dir => path.join(dir, 'loop-seed.json')
 
@@ -166,7 +196,7 @@ function saveEnvelope (dir, env, cfg) {
     livePrompts: env.livePrompts.slice(-cfg.maxSamples),
     liveSessions: env.liveSessions.slice(-cfg.maxSamples)
   }
-  fs.writeFileSync(envelopeFile(dir), JSON.stringify(out))
+  writeJsonAtomic(envelopeFile(dir), out)
 }
 
 /**
@@ -300,7 +330,8 @@ export function seedStep (project, cfgIn, now = Date.now()) {
   const cfg = withDefaults(cfgIn)
   const dir = ensureLearned(project && project.root)
   if (!dir) return { done: false, bytes: 0, samples: 0, skipped: 'no-git' }
-  const progress = readJson(seedFile(dir), { done: false, files: {}, carry: null, current: null })
+  const progress = readJson(seedFile(dir), { done: false, files: {}, carry: null, current: null },
+    v => v !== null && typeof v === 'object' && v.files !== null && typeof v.files === 'object')
   if (progress.done) return { done: true, bytes: 0, samples: 0 }
   const env = loadEnvelope(project.root)
   const current = project.currentTranscript ? path.basename(project.currentTranscript) : null
@@ -320,7 +351,7 @@ export function seedStep (project, cfgIn, now = Date.now()) {
   candidates.sort((a, b) => a.mtimeMs - b.mtimeMs)
   const next = candidates[0]
   if (!next) {
-    if (!waiting) { progress.done = true; fs.writeFileSync(seedFile(dir), JSON.stringify(progress)) }
+    if (!waiting) { progress.done = true; writeJsonAtomic(seedFile(dir), progress) }
     return { done: !waiting, bytes: 0, samples: 0, idle: waiting }
   }
   const entry = progress.files[next.name] || { offset: 0, finished: false }
@@ -342,7 +373,7 @@ export function seedStep (project, cfgIn, now = Date.now()) {
   progress.files[next.name] = entry
   env.samples.push(...samples)
   saveEnvelope(dir, env, cfg)
-  fs.writeFileSync(seedFile(dir), JSON.stringify(progress))
+  writeJsonAtomic(seedFile(dir), progress)
   return { done: false, bytes: Buffer.byteLength(slice.text), samples: samples.length, file: next.name }
 }
 
