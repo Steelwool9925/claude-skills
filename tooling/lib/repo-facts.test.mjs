@@ -58,6 +58,27 @@ test('repo-facts: unsafe flags secret-bearing text and passes ordinary commands'
   for (const c of ['npm test', 'dotnet build', 'node tooling/run-tests.mjs', 'npm test -- --grep foo']) assert.equal(RF.unsafe(c), false, c)
 })
 
+test('repo-facts: unsafe also flags secret-named env prefixes, secret options and bearer credentials; placeholders pass', () => {
+  const flagged = [
+    'AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY npm test', // 40-char value with no recognised prefix
+    'API_KEY=abc123def456 npm test',
+    'export DB_PWD="s3cret pass" && npm test',
+    'dotnet test --password hunter2',
+    'npm test --token=abc123def456',
+    'npm test --api-key abc123',
+    'node call.js -H "Authorization: Bearer abcdefghij1234"',
+    'node call.js --header "Authorization: Basic dXNlcjpwYXNz"',
+    'npm test --token-count 5' // accepted false positive: a dropped candidate only costs a missed fact
+  ]
+  const passed = [
+    'API_KEY=$API_KEY npm test', 'API_KEY=${API_KEY} npm test', 'dotnet test --password <pw>',
+    'npm test --password=%PW%', 'npm run build --author', 'AUTHOR=me npm test', 'KEY_NAME= npm test', 'NODE_ENV=test npm test',
+    'npm test --reporter spec', 'node x.js --keep-going yes'
+  ]
+  for (const c of flagged) assert.equal(RF.unsafe(c), true, `should flag: ${c}`)
+  for (const c of passed) assert.equal(RF.unsafe(c), false, `should pass: ${c}`)
+})
+
 // ------------------------------------------------------------------ pairing
 
 test('repo-facts: pairStep pairs a failure with a later success of the same program and different args', () => {

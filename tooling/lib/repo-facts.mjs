@@ -70,9 +70,29 @@ export function isVerifyCommand (cmd, cfgIn) {
   return cfg.verifyPatterns.some(p => { try { return new RegExp(p, 'i').test(body) } catch { return false } })
 }
 
+const SECRETISH = /key|secret|token|passw|pwd|credential|auth(?!or)/i
+const PLACEHOLDER = /^["']?(?:\$|%|<|\{\{|\[|\*+["']?$)/ // $VAR, ${VAR}, %VAR%, <token>, {{x}}, [REDACTED], ***
+
+/**
+ * Secret shapes the text scanner does not see on a command line, errs toward flagging: a `NAME=value` whose
+ * NAME looks secret, a long option whose name looks secret given a value (`--password x`, `--token=x`), and
+ * `Bearer` / `Basic` credentials. A placeholder value (`$VAR`, `<token>`) is not a secret. A harmless option
+ * such as `--token-count 5` is flagged too: a dropped candidate costs one missed fact.
+ */
+export function commandSecret (text) {
+  const s = String(text == null ? '' : text)
+  for (const m of s.matchAll(/(?:^|[\s;&|(`'"])([A-Za-z_][A-Za-z0-9_]*)=("[^"]*"|'[^']*'|\S+)/g)) {
+    if (SECRETISH.test(m[1]) && m[2].replace(/^["']|["']$/g, '') && !PLACEHOLDER.test(m[2])) return true
+  }
+  for (const m of s.matchAll(/(?:^|\s)--?([A-Za-z][A-Za-z0-9-]*)(?:=|\s+)(?!-)("[^"]*"|'[^']*'|\S+)/g)) {
+    if (SECRETISH.test(m[1]) && !PLACEHOLDER.test(m[2])) return true
+  }
+  return /\b(?:Bearer|Basic)\s+(?![$<%{[])[A-Za-z0-9._~+/=-]{8,}/i.test(s)
+}
+
 /** True when the text carries a secret, or when the scan itself fails (fail closed). */
 export function unsafe (text) {
-  try { return scanSecrets(String(text == null ? '' : text)).length > 0 } catch { return true }
+  try { return scanSecrets(String(text == null ? '' : text)).length > 0 || commandSecret(text) } catch { return true }
 }
 
 // ------------------------------------------------------------------------------- pairing
