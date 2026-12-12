@@ -4,6 +4,7 @@ description: Drive a live feature, map domain or whole project through its real 
 argument-hint: '--plan <FEATURE_PLAN.md> | --domain <name> | --e2e [--url <base-url>]'
 disable-model-invocation: false
 allowed-tools: Bash, Read, Write, Glob, Grep, Skill, AskUserQuestion, Artifact, mcp__claude-in-chrome, mcp__plugin_chrome-devtools-mcp_chrome-devtools
+tools-needed: Read, Write, Glob, Grep, Bash, AskUserQuestion
 ---
 
 # kevin

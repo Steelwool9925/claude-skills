@@ -27,7 +27,12 @@ const MODULES = {
   'quiet-run': () => import(libUrl('quiet-run.mjs')),
   'coverage-summary': () => import(libUrl('coverage-summary.mjs')),
   ledger: () => import(libUrl('ledger.mjs')),
-  roadmap: () => import(libUrl('roadmap.mjs'))
+  roadmap: () => import(libUrl('roadmap.mjs')),
+  redactor: () => import(libUrl('redactor.mjs')),
+  'token-cost': () => import(libUrl('token-cost.mjs')),
+  'loop-guard': () => import(libUrl('loop-guard.mjs')),
+  'repo-facts': () => import(libUrl('repo-facts.mjs')),
+  'tool-usage': () => import(libUrl('tool-usage.mjs'))
 }
 
 export function parseSpec (spec) {
@@ -68,7 +73,9 @@ async function main () {
 
   const args = parseArgs(argsJson)
   const result = fn(...args)
-  console.log(JSON.stringify(result === undefined ? null : result))
+  // A function flagged `rawOutput` that returns a string is printed as-is (e.g. redactor.read prints a file's text).
+  if (fn.rawOutput === true && typeof result === 'string') process.stdout.write(result)
+  else console.log(JSON.stringify(result === undefined ? null : result))
 }
 
 // Only run when invoked directly (`node cli.mjs ...`), not when imported by the test file.

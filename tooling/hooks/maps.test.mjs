@@ -4,10 +4,11 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { spawnSync } from 'node:child_process'
 import { summarizeVerify, evaluateMapWrite, publishViolations, evaluatePublish, isCommitCommand, evaluateCommit, evaluateSessionStart, featurePathLines } from './map-hooks.mjs'
 import { lintSkillMd, evaluate as repoCheck, findSkillsRepo } from './skills-repo-check.mjs'
-import { REGISTRY, stripOurs, withOurs, check } from './install.mjs'
+import { REGISTRY, SUPPORT_FILES, stripOurs, withOurs, check, copyHooks } from './install.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const REPO = path.resolve(HERE, '..', '..')
@@ -148,7 +149,50 @@ test('install: every registered script exists and has a matcher or is event-wide
   for (const [ev, matcher, script, timeout] of REGISTRY) {
     assert.ok(fs.existsSync(path.join(HERE, script)), script)
     assert.ok(timeout > 0 && timeout <= 120)
-    assert.ok(['PreToolUse', 'PostToolUse', 'UserPromptSubmit', 'SessionStart', 'Stop', 'SubagentStart', 'SubagentStop'].includes(ev))
-    if (ev === 'PreToolUse' || ev === 'PostToolUse') assert.ok(matcher, `${script} needs a matcher`)
+    assert.ok(['PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'UserPromptSubmit', 'SessionStart', 'Stop', 'SubagentStart', 'SubagentStop'].includes(ev))
+    if (ev === 'PreToolUse' || ev === 'PostToolUse' || ev === 'PostToolUseFailure') assert.ok(matcher, `${script} needs a matcher`)
   }
+})
+
+test('install: copyHooks puts the hook scripts and their support files in the install tree, and check() passes', () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'hook-install-'))
+  const dest = path.join(base, 'hooks')
+  const ok = withOurs(BASE)
+  assert.ok(check(ok, dest).filter(p => p.startsWith('missing file')).length > REGISTRY.length / 2)
+  copyHooks(dest)
+  assert.deepEqual(check(ok, dest), [])
+  for (const rel of SUPPORT_FILES) assert.ok(fs.existsSync(path.join(base, rel)), rel)
+  // The installed hook libs load from the copy alone: loop-guard, repo-facts (via ../hooks/redactor) and token-cost.
+  for (const rel of ['lib/loop-guard.mjs', 'lib/repo-facts.mjs', 'lib/token-cost.mjs']) {
+    const url = pathToFileURL(path.join(base, rel)).href
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', `await import(${JSON.stringify(url)})`], { encoding: 'utf8' })
+    assert.equal(r.status, 0, `${rel}: ${r.stderr}`)
+  }
+})
+
+test('install: check() fails for each missing support file, naming it', () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'hook-install-'))
+  const dest = path.join(base, 'hooks')
+  copyHooks(dest)
+  const ok = withOurs(BASE)
+  for (const rel of SUPPORT_FILES) {
+    const file = path.join(base, rel)
+    const keep = fs.readFileSync(file)
+    fs.rmSync(file)
+    const problems = check(ok, dest)
+    assert.equal(problems.length, 1, rel)
+    assert.ok(problems[0].startsWith('missing file') && problems[0].includes(file), problems[0])
+    fs.writeFileSync(file, keep)
+  }
+  assert.deepEqual(check(ok, dest), [])
+})
+
+test('install: every support file exists in the repo and the hooks only import support files that are listed', () => {
+  for (const rel of SUPPORT_FILES) assert.ok(fs.existsSync(path.join(HERE, '..', rel)), rel)
+  const wanted = new Set()
+  for (const f of fs.readdirSync(HERE).filter(n => n.endsWith('.mjs') && !n.endsWith('.test.mjs'))) {
+    for (const m of fs.readFileSync(path.join(HERE, f), 'utf8').matchAll(/import\(['"]\.\.\/(lib\/[\w.-]+\.mjs)['"]\)/g)) wanted.add(m[1])
+  }
+  assert.ok(wanted.size >= 3)
+  for (const rel of wanted) assert.ok(SUPPORT_FILES.includes(rel), `${rel} is imported by a hook but not installed`)
 })

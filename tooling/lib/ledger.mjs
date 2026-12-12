@@ -3,6 +3,7 @@
 // highest correction round) that §1 and §5 otherwise have the model re-derive by re-reading the
 // whole ledger every task.
 import fs from 'node:fs'
+import { sessionCost } from './token-cost.mjs'
 
 const STATUSES = ['DONE', 'DONE_WITH_CONCERNS', 'BLOCKED', 'NEEDS_CONTEXT', 'PASS', 'FAIL']
 
@@ -32,8 +33,13 @@ export function appendLine (ledgerPath, line) {
  * A task logged more than once (fix rounds) counts once in `tasks`/`perRepo`, but every line's
  * tokens count toward spend. `nearCeiling` is true when `remaining <= maxTaskTokens` (one task's
  * estimate, default 40000) — the hard-stop-and-ask trigger.
+ *
+ * With `transcriptPath` the result also carries `effective: { usd, output_tokens, fallback_models }`,
+ * the session's cache-weighted cost from `token-cost.sessionCost` (or `{ error }` if the transcript
+ * cannot be read). It is reported beside the output-token count and never feeds `nearCeiling`.
+ * Without `transcriptPath` the result has no `effective` key, exactly as before.
  */
-export function rollup (ledgerText, { ceiling = 350000, maxTaskTokens = 40000 } = {}) {
+export function rollup (ledgerText, { ceiling = 350000, maxTaskTokens = 40000, transcriptPath } = {}) {
   const tasks = new Set()
   const perRepo = {}
   let tokens = 0
@@ -56,7 +62,7 @@ export function rollup (ledgerText, { ceiling = 350000, maxTaskTokens = 40000 } 
     }
   }
   const remaining = ceiling - tokens
-  return {
+  const result = {
     tasks: tasks.size,
     tokens,
     remaining,
@@ -67,6 +73,15 @@ export function rollup (ledgerText, { ceiling = 350000, maxTaskTokens = 40000 } 
     approved: [...approved].sort((a, b) => a - b),
     correctionRound
   }
+  if (transcriptPath) {
+    try {
+      const { usd, output_tokens: outputTokens, fallback_models: fallbackModels } = sessionCost(transcriptPath)
+      result.effective = { usd, output_tokens: outputTokens, fallback_models: fallbackModels }
+    } catch (err) {
+      result.effective = { error: err.code || err.message }
+    }
+  }
+  return result
 }
 
 /** Reads a ledger file and returns `rollup` of it; a missing file rolls up as empty. */

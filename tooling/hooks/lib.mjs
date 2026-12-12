@@ -19,6 +19,10 @@ export const norm = p => String(p == null ? '' : p).replace(/\\/g, '/')
 const DEFAULT_CONFIG = {
   protectedBranches: ['main', 'master', 'qa', 'prod', 'production'],
   ceiling: { tokens: 350000, nearMargin: 40000 },
+  // Hook #17. Only `enabled` is defaulted here; the numeric thresholds default inside tooling/lib/loop-guard.mjs.
+  loopGuard: { enabled: true },
+  // Hook #18. Only `enabled` is defaulted here; the caps and thresholds default inside tooling/lib/repo-facts.mjs.
+  facts: { enabled: true },
   handoff: {
     enforce: true,
     maxBlocks: 8,
@@ -40,6 +44,8 @@ export function loadConfig (file = path.join(HOOKS_DIR, 'hooks.config.json')) {
         ? c.protectedBranches.map(s => String(s).toLowerCase())
         : DEFAULT_CONFIG.protectedBranches,
       ceiling: { ...DEFAULT_CONFIG.ceiling, ...(c.ceiling || {}) },
+      loopGuard: { ...DEFAULT_CONFIG.loopGuard, ...(c.loopGuard && typeof c.loopGuard === 'object' ? c.loopGuard : {}) },
+      facts: { ...DEFAULT_CONFIG.facts, ...(c.facts && typeof c.facts === 'object' ? c.facts : {}) },
       handoff: {
         ...DEFAULT_CONFIG.handoff,
         ...(c.handoff || {}),

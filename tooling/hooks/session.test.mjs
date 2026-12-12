@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { appendOnlyViolation, evaluatePre, evaluatePost, evaluateStop, handoffInfo } from './handoff-ledger.mjs'
-import { milestoneSpend, assess, evaluate as ceiling } from './ceiling-guard.mjs'
+import { milestoneSpend, assess, costNote, evaluate as ceiling } from './ceiling-guard.mjs'
 import { evaluatePrompt, evaluateTool, evaluateSessionStart, setActive } from './skill-scope.mjs'
 
 process.env.CLAUDE_HOOKS_STATE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'hook-state-'))
@@ -102,6 +102,28 @@ test('ceiling: evaluate() reads the ledger file the tool just wrote', () => {
   assert.equal(ceiling({ tool_name: 'Edit', tool_input: { file_path: path.join(tmp, 'a.ts') }, cwd: tmp }), null)
   const viaBash = ceiling({ tool_name: 'Bash', tool_input: { command: `node cli.mjs ledger.appendLine '["${file.replace(/\\/g, '/')}","x"]'` }, cwd: tmp })
   assert.equal(viaBash, null) // 1000 tokens: fine
+})
+
+test('ceiling: the warning carries the session effective cost when a transcript is known, and fires identically without it', () => {
+  const file = path.join(tmp, '.claude', 'plans', 'Y.ledger.md')
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, [stat(1, 200000), stat(2, 130000)].join('\n'))
+  const transcript = path.join(tmp, 'session.jsonl')
+  // Sonnet 5.5: 1000 input * 2 + 500 output * 10 = 7000 micro-dollars; one unpriced model adds a fallback flag
+  fs.writeFileSync(transcript, [
+    { id: 'a', model: 'claude-sonnet-5-5', usage: { input_tokens: 1000, output_tokens: 500 } },
+    { id: 'b', model: 'claude-mystery-9', usage: { output_tokens: 1000 } }
+  ].map(m => JSON.stringify({ type: 'assistant', message: m })).join('\n') + '\n')
+  const call = transcriptPath => ceiling({ tool_name: 'Edit', tool_input: { file_path: file }, cwd: tmp, transcript_path: transcriptPath }).hookSpecificOutput.additionalContext
+  const plain = call(undefined)
+  assert.match(plain, /CEILING NEAR: milestone 1 has spent 330k of 350k, 20k left/)
+  assert.doesNotMatch(plain, /effective cost/)
+  const withCost = call(transcript)
+  assert.ok(withCost.startsWith(plain)) // same trigger, same text, cost note appended
+  assert.match(withCost, /Session effective cost so far: \$0\.0270 across 2k output tokens/) // 7000 + 1000*20 = 27000 uUSD
+  assert.match(withCost, /estimated: claude-mystery-9 priced at fallback rates/)
+  assert.equal(call(path.join(tmp, 'no-such-transcript.jsonl')), plain) // unreadable transcript: no note, no failure
+  assert.equal(costNote(''), '')
 })
 
 // ---------------------------------------------------------------------- skill scope

@@ -55,6 +55,18 @@ test('CLI: pure formatting function — cross-repo-table.formatSummaryTable', ()
   assert.match(JSON.parse(out), /\| api \| feature\/x \| abc123 \| ok \| — \|/)
 })
 
+test('CLI: token-cost.priceFor resolves an exact model and flags an unknown one', () => {
+  assert.equal(JSON.parse(run(['token-cost.priceFor', '["claude-sonnet-5-5"]'])).priced_by, 'exact')
+  assert.equal(JSON.parse(run(['token-cost.priceFor', '["claude-mystery-9"]'])).priced_by, 'fallback')
+})
+
+test('CLI: tool-usage.report on a project with no transcripts returns an empty report', () => {
+  const args = [join(__dirname, 'no-such-project-dir'), [], { home: join(__dirname, 'no-such-home') }]
+  const out = JSON.parse(run(['tool-usage.report', JSON.stringify(args)]))
+  assert.deepEqual(out.skills, [])
+  assert.equal(out.files.read, 0)
+})
+
 test('CLI: unknown module name exits non-zero with a clear message', () => {
   const stderr = runExpectFail(['bogus-module.fn', '[]'])
   assert.match(stderr, /unknown module: bogus-module/)

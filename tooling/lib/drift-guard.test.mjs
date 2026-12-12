@@ -48,6 +48,63 @@ export function buildSnapshot (mdText) {
   }
 }
 
+// Parses the `## Pricing reference` table into the same shape as the JSON `pricing.models` and
+// `pricing.fallback`. Numbers are compared as parsed literals, never derived from one another,
+// so float noise (0.01 / 0.1) cannot make the guard flaky.
+export function parsePricingTable (mdText) {
+  const section = extractSection(mdText, '## Pricing reference')
+  const rate = cells => ({
+    input: Number(cells[2]),
+    cacheWrite5m: Number(cells[3]),
+    cacheWrite1h: Number(cells[4]),
+    cacheRead: Number(cells[5]),
+    output: Number(cells[6])
+  })
+  const rows = extractPipeLines(section).split('\n')
+    .map(l => l.split('|').slice(1, -1).map(c => c.trim().replace(/`/g, '')))
+    .filter(c => c.length === 7 && c[0] !== 'Model ID' && !/^-+$/.test(c[0]))
+  const models = {}
+  let fallback = null
+  for (const cells of rows) {
+    const [id, prompt] = cells
+    if (id === 'fallback') { fallback = rate(cells); continue }
+    const over = prompt.match(/^over (\d+)$/)
+    const upTo = prompt.match(/^up to (\d+)$/)
+    if (over) {
+      models[id] = models[id] || {}
+      models[id].longContext = { thresholdTokens: Number(over[1]), ...rate(cells) }
+    } else {
+      models[id] = { ...rate(cells), ...(models[id] || {}) }
+      if (upTo) models[id].upTo = Number(upTo[1])
+    }
+  }
+  for (const m of Object.values(models)) {
+    if (m.upTo !== undefined) {
+      if (!m.longContext || m.longContext.thresholdTokens !== m.upTo) throw new Error('pricing table: "up to" and "over" thresholds disagree')
+      delete m.upTo
+    }
+  }
+  return {
+    source: (section.match(/^Source:\s*(\S+)/m) || [])[1],
+    fetched: (section.match(/^Fetched:\s*(\S+)/m) || [])[1],
+    models,
+    fallback
+  }
+}
+
+test('drift guard: _shared/complexity-scoring.md pricing table equals the JSON pricing block', () => {
+  const { _comment, ...expected } = loadConfig().pricing
+  assert.deepEqual(parsePricingTable(readFileSync(mdPath, 'utf8')), expected,
+    '_shared/complexity-scoring.md "## Pricing reference" has drifted from tooling/config/complexity-scoring.json "pricing".\n' +
+    'Update both to the same literals.')
+})
+
+test('drift guard: a priced table that differs from the JSON is detected', () => {
+  const md = readFileSync(mdPath, 'utf8').replace('| `claude-sonnet-5-5` | any | 2 |', '| `claude-sonnet-5-5` | any | 3 |')
+  const { _comment, ...expected } = loadConfig().pricing
+  assert.notDeepEqual(parsePricingTable(md), expected)
+})
+
 test('drift guard: _shared/complexity-scoring.md matches the stored snapshot', () => {
   const mdText = readFileSync(mdPath, 'utf8')
   const actual = buildSnapshot(mdText)

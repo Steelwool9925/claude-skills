@@ -132,8 +132,10 @@ test('ignore-guard: common secret stores beyond the global list ask too, by name
 
 test('ignore-guard: shell commands are covered too', () => {
   const run = command => ignore({ tool_name: 'Bash', tool_input: { command }, cwd: HERE }, [])
-  assert.equal(run('cat config.json').hookSpecificOutput.permissionDecision, 'ask')
-  assert.equal(run('cp ~/.aws/credentials /tmp/x').hookSpecificOutput.permissionDecision, 'ask')
+  // read verbs on an ignored path are denied (redactor.read is the way in); other uses still ask
+  assert.equal(run('cat config.json').hookSpecificOutput.permissionDecision, 'deny')
+  assert.equal(run('cp ~/.aws/credentials /tmp/x').hookSpecificOutput.permissionDecision, 'deny')
+  assert.equal(run('ls config.json').hookSpecificOutput.permissionDecision, 'ask')
   assert.equal(run('ls src && git status'), null)
   assert.equal(run('node cli.mjs complexity-scoring.scoreBand "[5]"'), null)
 })
@@ -149,7 +151,7 @@ test('ignore-guard: .claudeignore lines become matchers', () => {
   assert.equal(matchIgnored('rebuild/x.js', regs), null)
 })
 
-const SCRIPTS = ['git-guard', 'agent-guard', 'ignore-guard', 'handoff-ledger', 'ceiling-guard', 'skill-scope', 'map-hooks', 'skills-repo-check']
+const SCRIPTS = ['git-guard', 'agent-guard', 'ignore-guard', 'handoff-ledger', 'ceiling-guard', 'skill-scope', 'map-hooks', 'skills-repo-check', 'secret-write-guard', 'loop-guard', 'repo-facts']
 
 test('every hook script fails open: garbage, empty and unexpected input exit 0 with no output', () => {
   for (const s of SCRIPTS) {

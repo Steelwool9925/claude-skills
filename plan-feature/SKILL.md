@@ -5,6 +5,7 @@ description: Turn an Azure DevOps ticket or description into a three-tier plan w
 argument-hint: '[--ado <id> | "<description>"]'
 disable-model-invocation: false
 allowed-tools: Bash, Read, Write, Glob, Grep, AskUserQuestion, EnterPlanMode, ExitPlanMode, Skill
+tools-needed: Read, Write, Glob, Grep, Bash, AskUserQuestion, EnterPlanMode, ExitPlanMode
 ---
 
 # plan-feature
