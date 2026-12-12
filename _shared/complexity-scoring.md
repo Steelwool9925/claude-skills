@@ -216,6 +216,8 @@ guarded by `tooling/lib/drift-guard.test.mjs`, which compares the numbers below 
 
 Source: https://platform.claude.com/docs/en/about-claude/pricing
 Fetched: 2026-12-11
+Verified against the live page: 2026-12-12 (every price below matches, including the Haiku 5.5 tier at
+100000 tokens). The page lists no API model IDs, so the IDs in the first column are this repo's own.
 
 Prices are USD per million tokens. "Prompt" is input + cache read + cache write tokens of one
 request; a model with an "over" row bills a request at that row's prices once its prompt exceeds
