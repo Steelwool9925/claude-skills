@@ -80,7 +80,9 @@ export function evaluate (input, o = {}) {
     if (!signal || st.nudged) { writeState(key, st); return null }
     // A signal exists: only now look at the transcript, to see whether the turn is also past the envelope.
     const root = projectRootOf(input.cwd)
-    const limit = lg.envelopeFrom(root ? lg.loadEnvelope(root).samples : [], merged).limit
+    let samples = []
+    try { samples = root ? lg.loadEnvelope(root).samples : [] } catch { /* unreadable envelope: read-only here, fall back to the default limit and leave the file alone */ }
+    const limit = lg.envelopeFrom(samples, merged).limit
     const spent = lg.turnTokens(input.transcript_path, input.prompt_id, merged.maxReadBytes)
     a = lg.assessTurn({ ...turn, outputTokens: spent.tokens }, merged, limit)
     if (!a.stuck) { writeState(key, st); return null }

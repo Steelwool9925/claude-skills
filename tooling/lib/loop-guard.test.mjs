@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import {
   LOOP_DEFAULTS, failureSignature, signatureHash, pathKey, assessTurn, nudgeText, percentile, envelopeFrom,
-  findGitDir, ensureLearned, loadEnvelope, addLiveSample, turnSamples, turnTokens, seedStep, seed, readJson, writeJsonAtomic
+  findGitDir, ensureLearned, loadEnvelope, addLiveSample, turnSamples, turnTokens, seedStep, seed, readJson, writeJsonAtomic, StateUnreadableError
 } from './loop-guard.mjs'
 
 const tmp = p => fs.mkdtempSync(path.join(os.tmpdir(), p))
@@ -437,15 +437,31 @@ test('loop-guard: writeJsonAtomic cleans up its temp file when the rename fails'
   assert.deepEqual(fs.readdirSync(dir), ['state.json'])
 })
 
-test('loop-guard: readJson honours a validator and leaves a missing or unreadable path alone', () => {
+test('loop-guard: readJson honours a validator, falls back for a missing path and throws for an unreadable one', () => {
   const dir = tmp('lg-readjson-')
   const file = path.join(dir, 's.json')
   fs.writeFileSync(file, '{"files":5}')
   assert.equal(readJson(file, 'fb', v => typeof v.files === 'object'), 'fb')
   assert.ok(fs.existsSync(file + '.corrupt'))
   assert.equal(readJson(path.join(dir, 'missing.json'), 'fb'), 'fb')
-  assert.equal(readJson(dir, 'fb'), 'fb') // a directory cannot be read; not treated as corrupt
-  assert.ok(fs.existsSync(dir))
+  // exists but cannot be read (a directory stands in for a locked file): not missing, not corrupt -> throws, untouched
+  assert.throws(() => readJson(dir, 'fb'), e => e instanceof StateUnreadableError && e.code === 'ESTATEUNREADABLE' && e.file === dir)
+  assert.ok(fs.existsSync(dir) && !fs.existsSync(dir + '.corrupt'))
+})
+
+test('loop-guard: an unreadable envelope makes writers skip instead of replacing the saved samples', () => {
+  const root = repo()
+  for (let i = 1; i <= 3; i++) addLiveSample(root, { promptId: 'p' + i, sessionId: 's', tokens: 100 * i })
+  const file = path.join(root, '.claude', 'learned', 'loop-envelope.json')
+  const saved = fs.readFileSync(file, 'utf8')
+  fs.renameSync(file, file + '.held')
+  fs.mkdirSync(file) // exists, cannot be read
+  assert.throws(() => loadEnvelope(root), StateUnreadableError)
+  assert.throws(() => addLiveSample(root, { promptId: 'p9', sessionId: 's', tokens: 900 }), StateUnreadableError)
+  assert.ok(fs.statSync(file).isDirectory())
+  fs.rmdirSync(file); fs.renameSync(file + '.held', file) // the lock clears: nothing was lost
+  assert.equal(fs.readFileSync(file, 'utf8'), saved)
+  assert.deepEqual(loadEnvelope(root).samples, [100, 200, 300])
 })
 
 test('loop-guard: a torn seed file is moved aside and the seeder starts over', () => {

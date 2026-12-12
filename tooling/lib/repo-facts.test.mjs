@@ -367,6 +367,21 @@ test('repo-facts: a torn candidate store is moved aside, stays recoverable, and 
   assert.deepEqual(fs.readdirSync(path.dirname(candPath(root))).filter(n => n.endsWith('.tmp')), [])
 })
 
+test('repo-facts: an unreadable candidate store makes learn, list, promote and reject throw and leaves the store alone', () => {
+  const root = repo()
+  ready(root, 3)
+  const id = only(root).id
+  const saved = fs.readFileSync(candPath(root), 'utf8')
+  fs.renameSync(candPath(root), candPath(root) + '.held')
+  fs.mkdirSync(candPath(root)) // exists, cannot be read
+  const ops = { learn: () => observe(root, null, 's9', 'npm run build', true), list: () => RF.list(root), promote: () => RF.promote(root, id), reject: () => RF.reject(root, id) }
+  for (const [name, op] of Object.entries(ops)) assert.throws(op, e => e.code === 'ESTATEUNREADABLE', name)
+  assert.ok(fs.statSync(candPath(root)).isDirectory() && !fs.existsSync(factsPath(root)) && !fs.existsSync(candPath(root) + '.corrupt'))
+  fs.rmdirSync(candPath(root)); fs.renameSync(candPath(root) + '.held', candPath(root)) // the lock clears: nothing was lost
+  assert.equal(fs.readFileSync(candPath(root), 'utf8'), saved)
+  assert.equal(only(root).id, id)
+})
+
 test('repo-facts: promote and reject on a corrupt store refuse cleanly and write no facts.md', () => {
   const root = repo()
   ready(root, 3)

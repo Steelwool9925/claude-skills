@@ -163,14 +163,30 @@ export function writeJsonAtomic (file, value) {
   }
 }
 
+/** Thrown by `readJson` when a state file exists but cannot be read (locked, no permission, not a file). */
+export class StateUnreadableError extends Error {
+  constructor (file, cause) {
+    super(`state file ${file} exists but cannot be read (${cause && cause.code ? cause.code : 'unknown'}); left untouched`)
+    this.name = 'StateUnreadableError'
+    this.code = 'ESTATEUNREADABLE'
+    this.file = file
+    this.cause = cause
+  }
+}
+
 /**
- * Reads a JSON state file. A missing file (or an unreadable one: locked, no permission) gives `fallback`
- * and is left alone. A file that is not valid JSON, or that `isValid` rejects, is moved aside to
- * `<file>.corrupt` (replacing an older one) so its content stays recoverable, and `fallback` is returned.
+ * Reads a JSON state file. A missing file gives `fallback`. A file that exists but cannot be read (locked,
+ * no permission, not a regular file) throws `StateUnreadableError` and is left alone: callers must not
+ * write fresh state over it, so a writer simply skips that write (the hooks fail open). A file that is not
+ * valid JSON, or that `isValid` rejects, is moved aside to `<file>.corrupt` (replacing an older one) so its
+ * content stays recoverable, and `fallback` is returned.
  */
 export function readJson (file, fallback, isValid = v => v !== null && typeof v === 'object' && !Array.isArray(v)) {
   let text
-  try { text = fs.readFileSync(file, 'utf8') } catch { return fallback }
+  try { text = fs.readFileSync(file, 'utf8') } catch (e) {
+    if (e && (e.code === 'ENOENT' || e.code === 'ENOTDIR')) return fallback
+    throw new StateUnreadableError(file, e)
+  }
   try {
     const v = JSON.parse(text)
     if (isValid(v)) return v

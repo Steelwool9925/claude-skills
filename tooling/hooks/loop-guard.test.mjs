@@ -153,6 +153,23 @@ test('loop-guard hook: the backstop needs a signal AND a turn past the envelope'
   assert.deepEqual(withState(() => run(transcript(100))), []) // signal but a small turn
 }))
 
+test('loop-guard hook: an unreadable envelope does not silence the redirect and is never overwritten', () => withState(() => {
+  const root = project()
+  const dir = LG.ensureLearned(root)
+  const env = path.join(dir, 'loop-envelope.json')
+  fs.mkdirSync(env) // exists, cannot be read
+  const o = { thr: never }
+  const file = transcript(70000)
+  const extra = { cwd: root, transcript_path: file }
+  evaluate(open(extra), o)
+  const outs = []
+  for (let i = 0; i < 5; i++) outs.push(evaluate(bash(extra), o))
+  for (let i = 0; i < 3; i++) outs.push(evaluate(fail(`Error: different ${'x'.repeat(i * 7)}`, extra), o))
+  assert.equal(outs.filter(Boolean).length, 1) // falls back to the default envelope for this read-only check
+  assert.throws(() => evaluate(stop(root, file), o), e => e.code === 'ESTATEUNREADABLE') // the writer refuses; runHook fails open
+  assert.ok(fs.statSync(env).isDirectory())
+}))
+
 test('loop-guard hook: tokens alone never fire (no signal, transcript is not even read)', () => withState(() => {
   let reads = 0
   const lg = { ...LG, turnTokens: (...a) => { reads++; return LG.turnTokens(...a) } }
