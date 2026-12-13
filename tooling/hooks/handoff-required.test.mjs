@@ -348,6 +348,26 @@ test('switch: announce once, silent gap, write-now prompt, write blocks, Run /cl
   assert.doesNotMatch(stale.reason, /switching model/)
 })
 
+test('switch: a write that needed a retry still gets "Run /clear." once, even though that Stop has stop_hook_active', () => {
+  clean()
+  const id = sid()
+  swEv(id, 'SessionStart', at(0))
+  swEv(id, 'UserPromptSubmit', at(0, 5), { prompt: 'work' })
+  assert.match(swStop(id, at(1)).reason, /Handoff: switching model\./)
+  swEv(id, 'UserPromptSubmit', at(1, 30), { prompt: 'Write the handoff now.' })
+  // first write attempt fails: Stop blocks with the write instructions
+  assert.equal(swStop(id, at(2)).decision, 'block')
+  // the retry succeeds; the model was continuing after a Stop block, so this Stop carries stop_hook_active: true
+  write('p.md', GOOD, at(3))
+  write('LEDGER.md', GOODLEDGER('p.md'), at(3, 5))
+  const clear = swStop(id, at(3, 10), { stop_hook_active: true })
+  assert.equal(clear.decision, 'block')
+  assert.match(clear.reason, /exactly this line and nothing else: Run \/clear\./)
+  assert.equal(readState(id).clearAnnounced, true)
+  // one-shot: the reply to that block ends in another Stop with stop_hook_active, which must be allowed (no loop)
+  for (let i = 0; i < 3; i++) assert.equal(swStop(id, at(3, 20 + i), { stop_hook_active: true }), null)
+})
+
 test('switch: no daemon: the next user prompt ends the silent wait and the handoff is written on the current model', () => {
   clean()
   const id = sid()
