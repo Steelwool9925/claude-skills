@@ -199,9 +199,11 @@ export function evaluate (input, now = new Date(), fsx = realFs, cfg = loadConfi
       const a = assess({ root, baseline: baselineOf(st), sections: cfg.sections, fsx, now })
       if (a.ok) {
         // At the threshold the main session must say "Run /clear." A Stop systemMessage is not reliably shown and an earlier
-        // instruction is forgotten by the time the writer finishes, so block ONCE now with the exact line (one-shot flag +
-        // stop_hook_active guard: it can never loop). A manual /handoff never gets it.
-        if (hit && !st.clearAnnounced && !input.stop_hook_active) {
+        // instruction is forgotten by the time the writer finishes, so block ONCE now with the exact line (the one-shot
+        // flag is set before the block, so it can never loop). Do NOT also gate on stop_hook_active: a write that needed a
+        // retry ends with a Stop that follows an earlier block, so stop_hook_active is true exactly when the line is due,
+        // and no later Stop would ever announce it. A manual /handoff never gets it.
+        if (hit && !st.clearAnnounced) {
           writeState(sid, { ...st, blocks: 0, manual: false, clearAnnounced: true })
           return stopBlock('HANDOFF VALID (context threshold reached). Reply to the user with exactly this line and nothing else: Run /clear.')
         }
