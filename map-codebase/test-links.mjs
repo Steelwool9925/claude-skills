@@ -231,6 +231,13 @@ test('links: ownedText drops only the cross-domain sections', () => {
   assert.ok(!kept.includes('c/d.ts') && !kept.includes('g/h.ts'))
 })
 
+test('links: ownedText drops cross-domain sections in CRLF maps', () => {
+  const t = '## Structure\r\n`a/b.ts`\r\n## Interactions\r\n`c/d.ts`\r\n## Flow: x\r\n`e/f.ts`\r\n## Feature paths\r\n`g/h.ts`'
+  const kept = ownedText(t)
+  assert.ok(kept.includes('a/b.ts') && kept.includes('e/f.ts'))
+  assert.ok(!kept.includes('c/d.ts') && !kept.includes('g/h.ts'))
+})
+
 // ------------------------------------------------------------------------- computeLinks
 
 const DOMAIN_REPO = {
