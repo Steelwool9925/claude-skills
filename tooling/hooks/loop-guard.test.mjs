@@ -264,3 +264,88 @@ test('loop-guard hook: as a process a stuck turn prints one redirect', () => {
   assert.equal(printed.length, 1)
   assert.match(printed[0].hookSpecificOutput.additionalContext, /^LOOP GUARD/)
 })
+
+// ------------------------------------------------------------------ M8: report-grounded envelope
+
+const SHIP = '# Test Report — X\n\n## Verdict\nship\n\n## Critical Failures\nNone.\n\n## Coverage\nok\n'
+
+function writeEnvelope (root, env) {
+  fs.writeFileSync(path.join(LG.ensureLearned(root), 'loop-envelope.json'), JSON.stringify(env))
+}
+const turn = (id, tokens) => ({ id, tokens, endedAt: 1000 })
+
+/** Runs the usual noise-only turn (signal, no churn) with a 70000-token transcript and returns the redirects. */
+function noisyTurn (root, o) {
+  const extra = { cwd: root, transcript_path: transcript(70000) }
+  evaluate(open(extra), o)
+  const outs = []
+  for (let i = 0; i < 5; i++) outs.push(evaluate(bash(extra), o))
+  for (let i = 0; i < 3; i++) outs.push(evaluate(fail(`Error: different ${'x'.repeat(i * 7)}`, extra), o))
+  return outs.filter(Boolean)
+}
+
+test('loop-guard hook M8: turns that ended in a shipped report relax the backstop, with no report opened', () => withState(() => {
+  const small = { samples: [1000, 1000, 1000, 1000, 1000], livePrompts: [], liveSessions: [] }
+  const calls = []
+  const lg = {}
+  for (const k of Object.keys(LG)) lg[k] = LG[k]
+  for (const k of ['listReports', 'readReportOutcomes', 'resolveReports']) lg[k] = (...a) => { calls.push(k); return LG[k](...a) }
+
+  const plain = project()
+  writeEnvelope(plain, small) // limit 1000 x 1.5 = 1500: a 70000-token noisy turn is past it
+  assert.equal(noisyTurn(plain, { thr: never, lg }).length, 1)
+
+  const grounded = project()
+  writeEnvelope(grounded, { ...small, turns: [turn('a', 60000), turn('b', 80000), turn('c', 90000)], resolvedIds: ['a', 'b', 'c'] })
+  fs.mkdirSync(path.join(grounded, '.claude', 'reports'), { recursive: true })
+  fs.writeFileSync(path.join(grounded, '.claude', 'reports', 'TEST_REPORT_x.md'), SHIP)
+  assert.deepEqual(noisyTurn(grounded, { thr: never, lg }), []) // limit 90000 x 1.5 = 135000
+  assert.deepEqual(calls, []) // the nudge path reads the saved envelope only
+}))
+
+test('loop-guard hook M8: fewer than minResolved resolved turns change nothing', () => withState(() => {
+  const root = project()
+  writeEnvelope(root, { samples: [1000, 1000, 1000, 1000, 1000], livePrompts: [], liveSessions: [], turns: [turn('a', 90000), turn('b', 90000)], resolvedIds: ['a', 'b'] })
+  assert.equal(noisyTurn(root, { thr: never }).length, 1)
+}))
+
+test('loop-guard hook M8: Stop records when the turn ended and marks the turn a shipped report was written in', () => withState(() => {
+  const root = project()
+  const now = 50000 * 1000
+  const dir = path.join(root, '.claude', 'reports')
+  fs.mkdirSync(dir, { recursive: true })
+  const f = path.join(dir, 'TEST_REPORT_x.md')
+  fs.writeFileSync(f, SHIP)
+  fs.utimesSync(f, (now - 120000) / 1000, (now - 120000) / 1000) // written two minutes before the turn ended
+  const file = transcript(321)
+  assert.equal(evaluate(stop(root, file), { thr: never, now }), null)
+  const env = LG.loadEnvelope(root)
+  assert.deepEqual(env.turns, [{ id: 'p1', tokens: 321, endedAt: now }])
+  assert.deepEqual(env.resolvedIds, ['p1'])
+  assert.equal(evaluate(stop(root, file), { thr: never, now }), null) // Stop twice: still one turn, one mark
+  assert.deepEqual(LG.loadEnvelope(root).resolvedIds, ['p1'])
+  assert.equal(fs.readFileSync(f, 'utf8'), SHIP) // the report is only read
+}))
+
+test('loop-guard hook M8: a report outside the match window, or an unshipped one, marks nothing', () => withState(() => {
+  const now = 50000 * 1000
+  for (const [text, ageMs] of [[SHIP, 3600000], [SHIP.replace('ship', 'no-ship'), 60000]]) {
+    const root = project()
+    const dir = path.join(root, '.claude', 'reports')
+    fs.mkdirSync(dir, { recursive: true })
+    const f = path.join(dir, 'TEST_REPORT_x.md')
+    fs.writeFileSync(f, text)
+    fs.utimesSync(f, (now - ageMs) / 1000, (now - ageMs) / 1000)
+    evaluate(stop(root, transcript(321)), { thr: never, now })
+    assert.deepEqual(LG.loadEnvelope(root).resolvedIds, [])
+  }
+}))
+
+test('loop-guard hook M8: a failing report step never stops the sample being recorded or the hook failing open', () => withState(() => {
+  const root = project()
+  const lg = {}
+  for (const k of Object.keys(LG)) lg[k] = LG[k]
+  lg.resolveReports = () => { throw new Error('boom') }
+  assert.equal(evaluate(stop(root, transcript(321)), { thr: never, lg, now: 1000 }), null)
+  assert.deepEqual(LG.loadEnvelope(root).samples, [321])
+}))

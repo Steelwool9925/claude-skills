@@ -28,7 +28,12 @@ export const LOOP_DEFAULTS = {
   seedBudgetBytes: 1000000, // the most one seedStep call parses
   seedMinAgeMs: 600000, // a transcript touched more recently than this is a live session, not history
   maxReadBytes: 1048576, // the most one live read of the current transcript parses per call
-  turnReadBudgetBytes: 2000000 // the most one Stop reads to measure its own turn; over it, no sample
+  turnReadBudgetBytes: 2000000, // the most one Stop reads to measure its own turn; over it, no sample
+  // M8: test-feature / kevin reports as ground truth for "this turn ended in a shipped result".
+  reportReadBytes: 8192, // the most read from the top of one report
+  maxReports: 50, // newest reports considered
+  reportMatchWindowMs: 900000, // a report belongs to the first turn that ends within this long after its mtime
+  minResolved: 3 // resolved turns needed before they can raise the envelope
 }
 
 export const withDefaults = cfg => ({ ...LOOP_DEFAULTS, ...(cfg && typeof cfg === 'object' ? cfg : {}) })
@@ -101,12 +106,24 @@ export function percentile (values, p) {
   return v[Math.min(v.length - 1, Math.max(0, Math.ceil((p / 100) * v.length) - 1))]
 }
 
-/** `{ limit, source, n }`: the percentile of recent per-turn output tokens, or the default under minSamples. */
-export function envelopeFrom (samples, cfgIn) {
+/**
+ * `{ limit, source, n }`: the percentile of recent per-turn output tokens, or the default under minSamples.
+ * `resolved` (optional) is the output tokens of turns that ended in a shipped report (see `resolveReports`).
+ * With at least `minResolved` of them, their percentile may RAISE the limit (a big turn that ended well is
+ * not suspicious) and then `source` is 'reports'; it never lowers it.
+ */
+export function envelopeFrom (samples, cfgIn, resolved = null) {
   const cfg = withDefaults(cfgIn)
   const recent = (Array.isArray(samples) ? samples : []).filter(n => Number.isFinite(n) && n > 0).slice(-cfg.maxSamples)
-  if (recent.length < cfg.minSamples) return { limit: cfg.defaultEnvelopeTokens, source: 'default', n: recent.length }
-  return { limit: percentile(recent, cfg.envelopePercentile), source: 'history', n: recent.length }
+  const base = recent.length < cfg.minSamples
+    ? { limit: cfg.defaultEnvelopeTokens, source: 'default', n: recent.length }
+    : { limit: percentile(recent, cfg.envelopePercentile), source: 'history', n: recent.length }
+  const done = (Array.isArray(resolved) ? resolved : []).filter(n => Number.isFinite(n) && n > 0).slice(-cfg.maxSamples)
+  if (done.length >= cfg.minResolved) {
+    const limit = percentile(done, cfg.envelopePercentile)
+    if (limit > base.limit) return { limit, source: 'reports', n: done.length }
+  }
+  return base
 }
 
 // ------------------------------------------------------------------------------- learned state
@@ -198,29 +215,63 @@ export function readJson (file, fallback, isValid = v => v !== null && typeof v 
 const envelopeFile = dir => path.join(dir, 'loop-envelope.json')
 const seedFile = dir => path.join(dir, 'loop-seed.json')
 
-/** `{ samples, livePrompts, liveSessions }` as saved for this project (empty when nothing is saved). */
+const validTurn = t => t !== null && typeof t === 'object' && typeof t.id === 'string' && t.id !== '' &&
+  Number.isFinite(t.tokens) && (t.endedAt === null || Number.isFinite(t.endedAt))
+
+/**
+ * `{ samples, livePrompts, liveSessions, turns, resolvedIds }` as saved for this project (empty when nothing
+ * is saved). `turns` is `{ id, tokens, endedAt }` per sampled turn (`endedAt` in ms, or null); `resolvedIds`
+ * are the turn ids a shipped report marked. Files written before M8 have neither: they load as empty.
+ */
 export function loadEnvelope (root) {
   const git = root && findGitDir(root)
   const raw = git ? readJson(envelopeFile(path.join(root, '.claude', 'learned')), {}) : {}
   const arr = a => (Array.isArray(a) ? a : [])
-  return { samples: arr(raw.samples).filter(Number.isFinite), livePrompts: arr(raw.livePrompts), liveSessions: arr(raw.liveSessions) }
+  return {
+    samples: arr(raw.samples).filter(Number.isFinite),
+    livePrompts: arr(raw.livePrompts),
+    liveSessions: arr(raw.liveSessions),
+    turns: arr(raw.turns).filter(validTurn),
+    resolvedIds: arr(raw.resolvedIds).filter(s => typeof s === 'string')
+  }
 }
 
 function saveEnvelope (dir, env, cfg) {
+  const turns = env.turns.slice(-cfg.maxSamples)
+  const kept = new Set(turns.map(t => t.id))
   const out = {
     samples: env.samples.slice(-cfg.maxSamples),
     livePrompts: env.livePrompts.slice(-cfg.maxSamples),
-    liveSessions: env.liveSessions.slice(-cfg.maxSamples)
+    liveSessions: env.liveSessions.slice(-cfg.maxSamples),
+    turns,
+    resolvedIds: env.resolvedIds.filter(id => kept.has(id)).slice(-cfg.maxSamples) // an id follows its turn out of the list
   }
   writeJsonAtomic(envelopeFile(dir), out)
+}
+
+/** Output tokens of the turns a shipped report marked (the third argument of `envelopeFrom`). */
+export function resolvedTokens (env) {
+  const ids = new Set(env && Array.isArray(env.resolvedIds) ? env.resolvedIds : [])
+  return (env && Array.isArray(env.turns) ? env.turns : []).filter(t => ids.has(t.id)).map(t => t.tokens)
+}
+
+/** Adds turns to `env.turns`, skipping an id that is already there. */
+function pushTurns (env, turns) {
+  const have = new Set(env.turns.map(t => t.id))
+  for (const t of turns) {
+    if (!validTurn(t) || have.has(t.id)) continue
+    env.turns.push(t)
+    have.add(t.id)
+  }
 }
 
 /**
  * Records one live per-turn sample. Idempotent per `promptId` (Stop can fire several times in a turn).
  * Also remembers the session id, so the seeder never re-counts a transcript the live hook covered.
- * Returns true when a sample was added.
+ * `endedAt` (ms, optional) is when the turn ended; it is what lets a report find its turn. Returns true when a
+ * sample was added.
  */
-export function addLiveSample (root, { promptId, sessionId, tokens }, cfgIn) {
+export function addLiveSample (root, { promptId, sessionId, tokens, endedAt }, cfgIn) {
   const cfg = withDefaults(cfgIn)
   const dir = ensureLearned(root)
   if (!dir || !promptId) return false
@@ -229,6 +280,7 @@ export function addLiveSample (root, { promptId, sessionId, tokens }, cfgIn) {
   if (!env.livePrompts.includes(promptId) && Number.isFinite(tokens) && tokens > 0) {
     env.samples.push(Math.round(tokens))
     env.livePrompts.push(promptId)
+    pushTurns(env, [{ id: promptId, tokens: Math.round(tokens), endedAt: Number.isFinite(endedAt) ? endedAt : null }])
     added = true
   }
   if (sessionId && !env.liveSessions.includes(sessionId)) env.liveSessions.push(sessionId)
@@ -245,11 +297,17 @@ const sumIds = ids => Object.values(ids).reduce((a, b) => a + b, 0)
  * share a `promptId` (user and tool_result entries carry it; assistant entries belong to the most
  * recent one). Assistant usage is de-duplicated by message id. `carry` is `{ promptId, ids }`: pass the
  * returned carry into the next slice so a turn that spans slices is counted once. Sidechain (subagent)
- * entries are ignored. Returns `{ samples, carry }`; the still-open turn stays in `carry`.
+ * entries are ignored. Returns `{ samples, turns, carry }`: `samples` are the closed turns' tokens (bare
+ * numbers), `turns` the same turns as `{ id, tokens, endedAt }` (`endedAt` is the timestamp of the turn's last
+ * entry in ms, or null), and the still-open turn stays in `carry` (which also remembers its last timestamp).
  */
 export function turnSamples (text, carry = null) {
   const samples = []
-  let cur = carry && typeof carry === 'object' ? { promptId: carry.promptId || null, ids: { ...(carry.ids || {}) } } : { promptId: null, ids: {} }
+  const turns = []
+  const ms = v => (Number.isFinite(v) ? v : null)
+  let cur = carry && typeof carry === 'object'
+    ? { promptId: carry.promptId || null, ids: { ...(carry.ids || {}) }, endedAt: ms(carry.endedAt) }
+    : { promptId: null, ids: {}, endedAt: null }
   for (const line of text.split('\n')) {
     if (!line.trim()) continue
     let e
@@ -258,16 +316,23 @@ export function turnSamples (text, carry = null) {
     if (e.type === 'user' && typeof e.promptId === 'string' && e.promptId) {
       if (cur.promptId && cur.promptId !== e.promptId) {
         const total = sumIds(cur.ids)
-        if (total > 0) samples.push(total)
-        cur = { promptId: e.promptId, ids: {} }
+        if (total > 0) {
+          samples.push(total)
+          turns.push({ id: cur.promptId, tokens: total, endedAt: cur.endedAt })
+        }
+        cur = { promptId: e.promptId, ids: {}, endedAt: null }
       } else if (!cur.promptId) cur.promptId = e.promptId
     } else if (e.type === 'assistant' && e.message && e.message.usage && typeof e.message.usage === 'object' && e.message.model !== '<synthetic>') {
       const out = Number(e.message.usage.output_tokens)
       const id = typeof e.message.id === 'string' && e.message.id ? e.message.id : `line:${samples.length}:${Object.keys(cur.ids).length}`
       if (Number.isFinite(out) && out > 0) cur.ids[id] = Math.max(cur.ids[id] || 0, out)
     }
+    if ((e.type === 'user' || e.type === 'assistant') && typeof e.timestamp === 'string') {
+      const t = Date.parse(e.timestamp)
+      if (Number.isFinite(t)) cur.endedAt = t
+    }
   }
-  return { samples, carry: { promptId: cur.promptId, ids: cur.ids } }
+  return { samples, turns, carry: { promptId: cur.promptId, ids: cur.ids, endedAt: cur.endedAt } }
 }
 
 /**
@@ -375,11 +440,15 @@ export function seedStep (project, cfgIn, now = Date.now()) {
   const slice = readSlice(path.join(project.transcriptDir, next.name), entry.offset, cfg.seedBudgetBytes)
   const folded = turnSamples(slice.text, carry)
   const samples = folded.samples
+  const turns = folded.turns
   entry.offset = slice.offset
   if (slice.eof) {
     entry.finished = true
     const tail = sumIds(folded.carry.ids)
-    if (tail > 0) samples.push(tail)
+    if (tail > 0) {
+      samples.push(tail)
+      if (folded.carry.promptId) turns.push({ id: folded.carry.promptId, tokens: tail, endedAt: folded.carry.endedAt })
+    }
     progress.carry = null
     progress.current = null
   } else {
@@ -388,6 +457,7 @@ export function seedStep (project, cfgIn, now = Date.now()) {
   }
   progress.files[next.name] = entry
   env.samples.push(...samples)
+  pushTurns(env, turns)
   saveEnvelope(dir, env, cfg)
   writeJsonAtomic(seedFile(dir), progress)
   return { done: false, bytes: Buffer.byteLength(slice.text), samples: samples.length, file: next.name }
@@ -402,7 +472,149 @@ export function seed (root, transcriptDir, cfg = {}) {
     if (r.skipped) return { skipped: r.skipped, steps, samples }
     steps++
     samples += r.samples
-    if (r.done || r.idle) return { done: r.done, steps, samples, samplesTotal: loadEnvelope(root).samples.length }
+    if (r.done || r.idle) {
+      const resolved = resolveReports(root, cfg)
+      return { done: r.done, steps, samples, samplesTotal: loadEnvelope(root).samples.length, resolved: resolved.marked }
+    }
   }
   return { done: false, steps, samples }
+}
+
+// ------------------------------------------------------------------------------- reports (M8)
+//
+// A turn that ends with a shipped test-feature / kevin report is a better "resolved" signal than any text
+// heuristic. This only READS `<root>/.claude/reports/`: the verdict is reduced to a yes/no, no report text is
+// kept, and the only thing written is `resolvedIds` in the git-excluded learned state.
+
+const REPORT_NAME = /^(TEST|KEVIN)_REPORT_.+\.md$/
+
+/** Newest-first `{ file, kind, mtimeMs, size }` for the well-named regular files (no symlinks), capped at `maxReports`. */
+export function listReports (root, cfgIn) {
+  const cfg = withDefaults(cfgIn)
+  const dir = path.join(root, '.claude', 'reports')
+  let names
+  try { names = fs.readdirSync(dir) } catch { return [] }
+  const out = []
+  for (const name of names) {
+    const m = REPORT_NAME.exec(name)
+    if (!m) continue
+    const file = path.join(dir, name)
+    let st
+    try { st = fs.lstatSync(file) } catch { continue }
+    if (!st.isFile()) continue // lstat: a symlink is not a regular file
+    out.push({ file, kind: m[1], mtimeMs: st.mtimeMs, size: st.size })
+  }
+  out.sort((a, b) => b.mtimeMs - a.mtimeMs)
+  return out.slice(0, cfg.maxReports)
+}
+
+/** A `## <name>` section of a report: `{ body, ended }` (`ended` is true when a later heading closed it), or null. */
+function sectionOf (lines, name) {
+  const head = new RegExp(`^##\\s+${name}\\b`, 'i')
+  const i = lines.findIndex(l => head.test(l.trim()))
+  if (i === -1) return null
+  const body = []
+  for (let j = i + 1; j < lines.length; j++) {
+    if (/^#{1,2}\s/.test(lines[j].trim())) return { body, ended: true }
+    body.push(lines[j])
+  }
+  return { body, ended: false }
+}
+
+const firstLine = body => body.map(l => l.trim()).find(l => l !== '') || ''
+const firstWord = line => { const m = /^[A-Za-z][A-Za-z-]*/.exec(line.replace(/^[\s>*_`#\-]+/, '')); return m ? m[0].toLowerCase() : '' }
+
+/**
+ * Whether a report's text says the work resolved. `truncated` is true when `text` is only the top of a longer
+ * file: a section that runs to the cut might have more in it, so it never counts as empty.
+ *   TEST:  `## Verdict` starts with "ship" and `## Critical Failures` is empty or "None" / "N/A".
+ *   KEVIN: `## Verdict` starts with "usable" and `## Issues` has no `[Critical]` item.
+ * Anything missing or unclear is NOT resolved.
+ */
+export function parseReport (kind, text, truncated = false) {
+  const lines = String(text || '').split(/\r?\n/)
+  const verdict = sectionOf(lines, 'Verdict')
+  if (!verdict) return false
+  const word = firstWord(firstLine(verdict.body))
+  if (kind === 'TEST') {
+    if (word !== 'ship') return false
+    const crit = sectionOf(lines, 'Critical Failures')
+    if (!crit || (truncated && !crit.ended)) return false
+    const first = firstLine(crit.body)
+    if (first === '') return true
+    const flat = first.replace(/^[\s>*_`#\-\d.)]+/, '')
+    if (!/^(none|n\/a|nothing)\b/i.test(flat)) return false
+    return !crit.body.slice(crit.body.findIndex(l => l.trim() === first) + 1).some(l => /^\s*([-*+]|\d+[.)])\s/.test(l)) // "None." then a list is not empty
+  }
+  if (kind === 'KEVIN') {
+    if (word !== 'usable') return false
+    const issues = sectionOf(lines, 'Issues')
+    if (!issues || (truncated && !issues.ended)) return false
+    return !issues.body.some(l => /\[critical\]/i.test(l))
+  }
+  return false
+}
+
+/** Reads the first `reportReadBytes` of `file`: `{ text, truncated }`. */
+function readHead (file, bytes) {
+  let fd
+  try {
+    fd = fs.openSync(file, 'r')
+    const size = fs.fstatSync(fd).size
+    const buffer = Buffer.alloc(Math.min(size, bytes))
+    const n = fs.readSync(fd, buffer, 0, buffer.length, 0)
+    return { text: buffer.toString('utf8', 0, n), truncated: size > n }
+  } finally {
+    if (fd !== undefined) try { fs.closeSync(fd) } catch { /* ignore */ }
+  }
+}
+
+function reportResolved (report, cfg) {
+  try {
+    const { text, truncated } = readHead(report.file, cfg.reportReadBytes)
+    return parseReport(report.kind, text, truncated)
+  } catch { return false } // unreadable: not resolved
+}
+
+/** `{ kind, mtimeMs, resolved }` for every listed report (reads each one). No report text is returned. */
+export function readReportOutcomes (root, cfgIn) {
+  const cfg = withDefaults(cfgIn)
+  return listReports(root, cfg).map(r => ({ kind: r.kind, mtimeMs: r.mtimeMs, resolved: reportResolved(r, cfg) }))
+}
+
+/** The first turn ending at or after `mtimeMs` and within `windowMs` of it (the report was written during it), else null. */
+export function targetTurn (turns, mtimeMs, windowMs) {
+  let best = null
+  for (const t of Array.isArray(turns) ? turns : []) {
+    if (!t || !Number.isFinite(t.endedAt) || t.endedAt < mtimeMs || t.endedAt - mtimeMs > windowMs) continue
+    if (!best || t.endedAt < best.endedAt) best = t
+  }
+  return best
+}
+
+/**
+ * Marks, in `resolvedIds`, the turns that a shipped report was written in. A report is opened only when its
+ * turn exists and is not marked yet, so a normal Stop reads nothing. Writes nothing without a git repo, and
+ * nothing (no read, no write) for an envelope that has no turns yet. `{ read, marked }`.
+ */
+export function resolveReports (root, cfgIn) {
+  const cfg = withDefaults(cfgIn)
+  const none = { read: 0, marked: 0 }
+  if (!root || !findGitDir(root)) return none
+  const env = loadEnvelope(root)
+  if (!env.turns.length) return none
+  const marked = new Set(env.resolvedIds)
+  let read = 0
+  let added = 0
+  for (const report of listReports(root, cfg)) {
+    const turn = targetTurn(env.turns, report.mtimeMs, cfg.reportMatchWindowMs)
+    if (!turn || marked.has(turn.id)) continue
+    read++
+    if (reportResolved(report, cfg)) { marked.add(turn.id); added++ }
+  }
+  if (added) {
+    env.resolvedIds = [...marked]
+    saveEnvelope(ensureLearned(root), env, cfg)
+  }
+  return { read, marked: added }
 }

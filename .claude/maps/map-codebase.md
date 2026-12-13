@@ -1,5 +1,5 @@
 # map-codebase (the tool)
-Generated: 2026-12-12 (193f0b4)
+Generated: 2026-12-13 (5968f5d)
 
 ## Structure
 - `map-codebase/SKILL.md` — skill instructions: model floor, preflight, modes, domain carving, publishing

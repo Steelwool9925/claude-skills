@@ -1,5 +1,5 @@
 # pipeline-skills
-Generated: 2026-12-12 (193f0b4)
+Generated: 2026-12-13 (5968f5d)
 
 ## Structure
 - `plan-feature/SKILL.md` — ADO ticket or description -> scored, three-tier `FEATURE_PLAN_<Name>.md`; declares `tools-needed` (checked by the tooling-lib `tool-usage` report)
@@ -40,6 +40,7 @@ Generated: 2026-12-12 (193f0b4)
 5. `cleanup-crew/SKILL.md` — stashes, branches, restores, commits, pushes
 **Side effects**
 - fs: each skill writes exactly the one artifact named in the artifact-path table of the shared pipeline contract (see shared-contracts)
+- convention seam: `test-feature` and `kevin` reports in `.claude/reports/` are also read (first 8 KB, never written) by tooling-lib `tooling/lib/loop-guard.mjs` to mark shipped turns for the loop-guard envelope; their `## Verdict` and `## Critical Failures` / `## Issues` headings are therefore read by code, so renaming them breaks that signal silently
 - git: `cleanup-crew` is the only skill here that commits and pushes
 - ado: `plan-feature --ado <id>` is GET-only, through the ado-status helper (not in this repo)
 - shell: skills call tooling-lib through `node ~/.claude/skills/tooling/cli.mjs <module>.<export>` for model gates, ledger, git and commit steps

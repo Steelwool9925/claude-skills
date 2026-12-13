@@ -5,7 +5,8 @@ import os from 'node:os'
 import path from 'node:path'
 import {
   LOOP_DEFAULTS, failureSignature, signatureHash, pathKey, assessTurn, nudgeText, percentile, envelopeFrom,
-  findGitDir, ensureLearned, loadEnvelope, addLiveSample, turnSamples, turnTokens, seedStep, seed, readJson, writeJsonAtomic, StateUnreadableError
+  findGitDir, ensureLearned, loadEnvelope, addLiveSample, turnSamples, turnTokens, seedStep, seed, readJson, writeJsonAtomic, StateUnreadableError,
+  parseReport, listReports, readReportOutcomes, targetTurn, resolveReports, resolvedTokens
 } from './loop-guard.mjs'
 
 const tmp = p => fs.mkdtempSync(path.join(os.tmpdir(), p))
@@ -153,7 +154,7 @@ test('loop-guard: no .git means no writes at all', () => {
   assert.equal(findGitDir(r), null)
   assert.equal(ensureLearned(r), null)
   assert.equal(addLiveSample(r, { promptId: 'p', sessionId: 's', tokens: 10 }), false)
-  assert.deepEqual(loadEnvelope(r), { samples: [], livePrompts: [], liveSessions: [] })
+  assert.deepEqual(loadEnvelope(r), { samples: [], livePrompts: [], liveSessions: [], turns: [], resolvedIds: [] })
   assert.deepEqual(fs.readdirSync(r), [])
   assert.equal(seedStep({ root: r, transcriptDir: r }).skipped, 'no-git')
   assert.deepEqual(fs.readdirSync(r), [])
@@ -192,7 +193,7 @@ test('loop-guard: a corrupt envelope file reads as empty', () => {
   const r = repo()
   const dir = ensureLearned(r)
   fs.writeFileSync(path.join(dir, 'loop-envelope.json'), '{not json')
-  assert.deepEqual(loadEnvelope(r), { samples: [], livePrompts: [], liveSessions: [] })
+  assert.deepEqual(loadEnvelope(r), { samples: [], livePrompts: [], liveSessions: [], turns: [], resolvedIds: [] })
 })
 
 // ------------------------------------------------------------------ transcript turns
@@ -476,4 +477,227 @@ test('loop-guard: a torn seed file is moved aside and the seeder starts over', (
   const r = seedStep({ root, transcriptDir: tdir, currentTranscript: null })
   assert.equal(r.file, 'a.jsonl')
   assert.ok(fs.existsSync(path.join(dir, 'loop-seed.json.corrupt')))
+})
+
+// ------------------------------------------------------------------ M8: report-grounded envelope
+
+const rep = (verdict, critical, tail = '') => `# Test Report — X\n\n## Verdict\n${verdict}\n\n## Passes\n- a\n\n## Critical Failures\n${critical}\n\n## Coverage\nok\n${tail}`
+const kev = (verdict, issues) => `# Kevin Report — X\n\n## Verdict\n${verdict}\n\n## Coverage\nok\n\n## Issues\n${issues}\n\n## Notes\nn\n`
+
+test('loop-guard M8: a TEST report is resolved only for a ship verdict with no critical failures', () => {
+  const rows = [
+    ['ship', 'None.', true],
+    ['Ship.', 'None found.', true],
+    ['**Ship.** One nit remains.', 'None.', true],
+    ['ship with warnings', 'N/A', true],
+    ['  _SHIP_', '- none', true],
+    ['no-ship', 'None.', false],
+    ['Do not ship', 'None.', false],
+    ['ship', '- a crash on start', false],
+    ['ship', '1. **bug** in parser', false],
+    ['', 'None.', false]
+  ]
+  for (const [verdict, critical, want] of rows) assert.equal(parseReport('TEST', rep(verdict, critical)), want, `${verdict} / ${critical}`)
+})
+
+test('loop-guard M8: a TEST report missing a section is unresolved; an empty Critical Failures section is fine', () => {
+  assert.equal(parseReport('TEST', '## Verdict\nship\n\n## Passes\nx\n'), false) // no Critical Failures section
+  assert.equal(parseReport('TEST', '## Passes\nx\n\n## Critical Failures\nNone.\n'), false) // no Verdict
+  assert.equal(parseReport('TEST', rep('ship', '')), true)
+  assert.equal(parseReport('TEST', rep('ship', 'None.').replace(/\n/g, '\r\n')), true) // CRLF
+  assert.equal(parseReport('TEST', rep('ship', 'None.').toUpperCase()), true) // headings match case-insensitively
+})
+
+test('loop-guard M8: a section cut off by the read window is never read as empty', () => {
+  const cut = '# T\n\n## Verdict\nship\n\n## Critical Failures\n' // the window ends right after the heading
+  assert.equal(parseReport('TEST', cut, true), false)
+  assert.equal(parseReport('TEST', cut, false), true) // the same text in a complete file is an empty section
+  assert.equal(parseReport('TEST', cut + 'None.', true), false) // still running to the end of the window
+  assert.equal(parseReport('TEST', cut + 'None.\n\n## Coverage\n', true), true) // a later heading proves it ended
+})
+
+test('loop-guard M8: a KEVIN report needs a usable verdict and no Critical issue', () => {
+  assert.equal(parseReport('KEVIN', kev('usable', '1. **[Minor]** colour')), true)
+  assert.equal(parseReport('KEVIN', kev('Usable.', 'None.')), true)
+  assert.equal(parseReport('KEVIN', kev('usable', '1. **[Critical]** cannot sign in')), false)
+  assert.equal(parseReport('KEVIN', kev('broken', '1. **[Minor]** x')), false)
+  assert.equal(parseReport('KEVIN', kev('confusing in places', 'None.')), false)
+  assert.equal(parseReport('KEVIN', '## Verdict\nusable\n'), false) // no Issues section
+  assert.equal(parseReport('KEVIN', '## Verdict\nusable\n\n## Issues\n1. **[Minor]** x', true), false) // Issues runs to the cut
+  assert.equal(parseReport('OTHER', rep('ship', 'None.')), false)
+})
+
+function reports (names, mtimeFor = i => 1000 + i) {
+  const r = repo()
+  const dir = path.join(r, '.claude', 'reports')
+  fs.mkdirSync(dir, { recursive: true })
+  names.forEach(([name, text], i) => {
+    const f = path.join(dir, name)
+    fs.writeFileSync(f, text)
+    fs.utimesSync(f, mtimeFor(i), mtimeFor(i))
+  })
+  return { r, dir }
+}
+
+test('loop-guard M8: listReports keeps only well-named files, newest first, capped', () => {
+  const names = []
+  for (let i = 0; i < 55; i++) names.push([`TEST_REPORT_f${i}.md`, rep('ship', 'None.')])
+  names.push(['notes.md', 'x'], ['TEST_REPORT_.md', 'x'], ['TEST_REPORT_a.txt', 'x'], ['KEVIN_REPORT_k.md', kev('usable', 'None.')])
+  const { r } = reports(names)
+  const list = listReports(r, {})
+  assert.equal(list.length, LOOP_DEFAULTS.maxReports)
+  assert.ok(list.every(x => /^(TEST|KEVIN)_REPORT_.+\.md$/.test(path.basename(x.file))))
+  assert.ok(list.every((x, i) => i === 0 || list[i - 1].mtimeMs >= x.mtimeMs))
+  assert.equal(path.basename(list[0].file), 'KEVIN_REPORT_k.md') // newest
+  assert.equal(list[0].kind, 'KEVIN')
+  assert.equal(listReports(r, { maxReports: 3 }).length, 3)
+  assert.deepEqual(listReports(repo(), {}), []) // no reports folder
+})
+
+test('loop-guard M8: listReports skips a symlinked report', () => {
+  const { r, dir } = reports([['TEST_REPORT_real.md', rep('ship', 'None.')]])
+  const outside = path.join(tmp('lg-out-'), 'TEST_REPORT_out.md')
+  fs.writeFileSync(outside, rep('ship', 'None.'))
+  try { fs.symlinkSync(outside, path.join(dir, 'TEST_REPORT_link.md')) } catch { return } // no symlink right here: nothing to check
+  assert.deepEqual(listReports(r, {}).map(x => path.basename(x.file)), ['TEST_REPORT_real.md'])
+})
+
+test('loop-guard M8: readReportOutcomes reads only the first reportReadBytes of a report', () => {
+  const filler = '- pass line that pads the report out\n'.repeat(400) // well past 8 KB
+  const long = `# T\n\n## Verdict\nship\n\n## Passes\n${filler}\n## Critical Failures\nNone.\n`
+  const { r } = reports([['TEST_REPORT_long.md', long], ['TEST_REPORT_short.md', rep('ship', 'None.')]], i => 2000 - i)
+  assert.ok(Buffer.byteLength(long) > LOOP_DEFAULTS.reportReadBytes)
+  const out = readReportOutcomes(r, {})
+  assert.deepEqual(out.map(o => o.resolved), [false, true]) // newest is `long`: its Critical Failures is past the window
+  assert.deepEqual(readReportOutcomes(r, { reportReadBytes: 100000 }).map(o => o.resolved), [true, true])
+  assert.ok(out.every(o => typeof o.mtimeMs === 'number' && (o.kind === 'TEST' || o.kind === 'KEVIN')))
+  assert.ok(!JSON.stringify(out).includes('pass line')) // no report text leaves the reader
+})
+
+test('loop-guard M8: targetTurn is the first turn ending at or after the report, within the window', () => {
+  const turns = [{ id: 'c', tokens: 1, endedAt: 900000 }, { id: 'a', tokens: 1, endedAt: 1000 }, { id: 'b', tokens: 1, endedAt: 2000 }, { id: 'x', tokens: 1, endedAt: NaN }]
+  assert.equal(targetTurn(turns, 1500, 15 * 60000).id, 'b')
+  assert.equal(targetTurn(turns, 1000, 15 * 60000).id, 'a') // at the same instant
+  assert.equal(targetTurn(turns, 2001, 1000), null) // the next turn ends past the window
+  assert.equal(targetTurn(turns, 2001, 15 * 60000).id, 'c')
+  assert.equal(targetTurn(turns, 5000000, 15 * 60000), null)
+  assert.equal(targetTurn([], 1, 1000), null)
+  assert.equal(targetTurn(null, 1, 1000), null)
+})
+
+test('loop-guard M8: turnSamples also reports each turn with its end time, and keeps samples as numbers', () => {
+  const t = ms => new Date(ms).toISOString()
+  const text = jl(user('p1', { timestamp: t(1000) }), asst('m1', 10, { timestamp: t(2000) }), user('p1', { timestamp: t(3000) }), user('p2', { timestamp: t(9000) }), asst('m2', 5, { timestamp: t(9500) }))
+  const r = turnSamples(text)
+  assert.deepEqual(r.samples, [10])
+  assert.deepEqual(r.turns, [{ id: 'p1', tokens: 10, endedAt: 3000 }])
+  assert.equal(r.carry.promptId, 'p2')
+  assert.equal(r.carry.endedAt, 9500)
+  // a turn that spans two slices keeps its last timestamp through the carry
+  const next = turnSamples(jl(asst('m3', 7, { timestamp: t(12000) }), user('p3', { timestamp: t(20000) })), r.carry)
+  assert.deepEqual(next.turns, [{ id: 'p2', tokens: 12, endedAt: 12000 }])
+  assert.deepEqual(turnSamples(jl(user('p1'), asst('m1', 4), user('p2'))).turns, [{ id: 'p1', tokens: 4, endedAt: null }]) // no timestamps
+})
+
+test('loop-guard M8: resolved turns can only relax the envelope', () => {
+  const s = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+  assert.equal(envelopeFrom(s).limit, 9)
+  const up = envelopeFrom(s, {}, [20, 30, 40])
+  assert.deepEqual([up.limit, up.source, up.n], [40, 'reports', 3])
+  const low = envelopeFrom(s, {}, [1, 1, 1])
+  assert.deepEqual([low.limit, low.source], [9, 'history']) // never tightens
+  assert.equal(envelopeFrom(s, {}, [20, 30]).limit, 9) // below minResolved
+  assert.equal(envelopeFrom(s, { minResolved: 2 }, [20, 30]).limit, 30)
+  assert.equal(envelopeFrom(s, {}, null).limit, 9)
+  assert.equal(envelopeFrom([1, 2], {}, [50000, 60000, 70000]).limit, 70000) // raises the default limit too
+  assert.equal(envelopeFrom(s, {}, [0, -4, 'x']).limit, 9) // junk entries ignored
+})
+
+test('loop-guard M8: live samples keep their turn, and later writes keep turns and resolved ids', () => {
+  const r = repo()
+  addLiveSample(r, { promptId: 'p1', sessionId: 's1', tokens: 100, endedAt: 5000 })
+  addLiveSample(r, { promptId: 'p1', sessionId: 's1', tokens: 100, endedAt: 6000 }) // Stop fired twice
+  assert.deepEqual(loadEnvelope(r).turns, [{ id: 'p1', tokens: 100, endedAt: 5000 }])
+  const dir = ensureLearned(r)
+  const file = path.join(dir, 'loop-envelope.json')
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), resolvedIds: ['p1', 'gone'] }))
+  const hist = history([['h.jsonl', jl(user('a', { timestamp: new Date(1000).toISOString() }), asst('m1', 11, { timestamp: new Date(2000).toISOString() }), user('b')), OLD]])
+  seed(r, hist, {})
+  addLiveSample(r, { promptId: 'p2', sessionId: 's1', tokens: 7, endedAt: 8000 })
+  const env = loadEnvelope(r)
+  assert.deepEqual(env.turns.map(t => t.id).sort(), ['a', 'p1', 'p2'])
+  assert.deepEqual(env.turns.find(t => t.id === 'a'), { id: 'a', tokens: 11, endedAt: 2000 })
+  assert.deepEqual(env.resolvedIds, ['p1']) // 'gone' has no turn: dropped
+  assert.deepEqual(resolvedTokens(env), [100])
+})
+
+test('loop-guard M8: turns and resolved ids are capped with the samples, resolved ids follow their turns', () => {
+  const r = repo()
+  for (let i = 1; i <= 8; i++) addLiveSample(r, { promptId: `p${i}`, sessionId: 's', tokens: i * 10, endedAt: i * 1000 }, { maxSamples: 5 })
+  const dir = ensureLearned(r)
+  const file = path.join(dir, 'loop-envelope.json')
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), resolvedIds: ['p1', 'p7'] }))
+  addLiveSample(r, { promptId: 'p9', sessionId: 's', tokens: 90, endedAt: 9000 }, { maxSamples: 5 })
+  const env = loadEnvelope(r)
+  assert.deepEqual(env.turns.map(t => t.id), ['p5', 'p6', 'p7', 'p8', 'p9'])
+  assert.deepEqual(env.resolvedIds, ['p7']) // p1 fell off the turns list
+})
+
+test('loop-guard M8: resolveReports marks the turn a shipped report was written in, and only once', () => {
+  const { r } = reports([['TEST_REPORT_a.md', rep('ship', 'None.')]], () => 9900) // mtime 9900 s
+  const at = 9900 * 1000
+  addLiveSample(r, { promptId: 'early', sessionId: 's', tokens: 50, endedAt: at - 60000 })
+  addLiveSample(r, { promptId: 'p1', sessionId: 's', tokens: 500, endedAt: at + 120000 })
+  addLiveSample(r, { promptId: 'late', sessionId: 's', tokens: 60, endedAt: at + 3600000 })
+  const first = resolveReports(r, {})
+  assert.deepEqual([first.read, first.marked], [1, 1])
+  assert.deepEqual(loadEnvelope(r).resolvedIds, ['p1'])
+  assert.deepEqual(resolvedTokens(loadEnvelope(r)), [500])
+  const second = resolveReports(r, {})
+  assert.deepEqual([second.read, second.marked], [0, 0]) // its turn is already marked: no report is opened again
+  assert.deepEqual(loadEnvelope(r).resolvedIds, ['p1'])
+})
+
+test('loop-guard M8: an unresolved report, a report out of window, and several reports for one turn', () => {
+  const at = 5000 * 1000
+  const { r } = reports([
+    ['TEST_REPORT_bad.md', rep('ship', '- a crash')],
+    ['TEST_REPORT_far.md', rep('ship', 'None.')],
+    ['TEST_REPORT_g1.md', rep('ship', 'None.')],
+    ['KEVIN_REPORT_g2.md', kev('usable', 'None.')]
+  ], i => [at / 1000 - 600, 100, at / 1000 - 30, at / 1000 - 20][i])
+  addLiveSample(r, { promptId: 'p1', sessionId: 's', tokens: 10, endedAt: at })
+  addLiveSample(r, { promptId: 'p2', sessionId: 's', tokens: 20, endedAt: at + 7200000 })
+  const out = resolveReports(r, {})
+  assert.deepEqual(loadEnvelope(r).resolvedIds, ['p1']) // one turn, marked once
+  assert.equal(out.marked, 1)
+  const fresh = repo() // a repo whose only report is unresolved marks nothing
+  fs.mkdirSync(path.join(fresh, '.claude', 'reports'), { recursive: true })
+  fs.writeFileSync(path.join(fresh, '.claude', 'reports', 'TEST_REPORT_x.md'), rep('no-ship', 'None.'))
+  addLiveSample(fresh, { promptId: 'q', sessionId: 's', tokens: 5, endedAt: Date.now() + 1000 })
+  assert.equal(resolveReports(fresh, {}).marked, 0)
+  assert.deepEqual(loadEnvelope(fresh).resolvedIds, [])
+})
+
+test('loop-guard M8: old envelopes without turns stay inert, and resolveReports writes only under .claude/learned', () => {
+  const { r, dir } = reports([['TEST_REPORT_a.md', rep('ship', 'None.')]])
+  const learned = ensureLearned(r)
+  fs.writeFileSync(path.join(learned, 'loop-envelope.json'), JSON.stringify({ samples: [1, 2, 3], livePrompts: ['a'], liveSessions: ['s'] }))
+  const before = fs.readFileSync(path.join(dir, 'TEST_REPORT_a.md'), 'utf8')
+  const out = resolveReports(r, {})
+  assert.deepEqual([out.read, out.marked], [0, 0])
+  assert.deepEqual(loadEnvelope(r).samples, [1, 2, 3])
+  assert.equal(fs.readFileSync(path.join(dir, 'TEST_REPORT_a.md'), 'utf8'), before)
+  assert.deepEqual(fs.readdirSync(dir), ['TEST_REPORT_a.md']) // nothing added to the reports folder
+  const none = tmp('lg-nogit2-') // no .git: nothing written, nothing thrown
+  assert.deepEqual(resolveReports(none, {}), { read: 0, marked: 0 })
+  assert.deepEqual(fs.readdirSync(none), [])
+})
+
+test('loop-guard M8: the one-off seed run also resolves reports', () => {
+  const { r } = reports([['TEST_REPORT_a.md', rep('ship', 'None.')]], () => 1000) // mtime 1000 s
+  const hist = history([['h.jsonl', jl(user('a', { timestamp: new Date(1000 * 1000 - 5000).toISOString() }), asst('m1', 11, { timestamp: new Date(1000 * 1000 + 5000).toISOString() }), user('b')), OLD]])
+  const out = seed(r, hist, {})
+  assert.equal(out.resolved, 1)
+  assert.deepEqual(loadEnvelope(r).resolvedIds, ['a'])
 })

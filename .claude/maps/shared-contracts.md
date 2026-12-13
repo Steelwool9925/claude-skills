@@ -1,5 +1,5 @@
 # shared-contracts
-Generated: 2026-12-12 (193f0b4)
+Generated: 2026-12-13 (5968f5d)
 
 ## Structure
 - `_shared/pipeline-contract.md` — sole source of artifact paths, repo resolution, `<Name>` derivation, cost discipline, dispatch-surface rules, the read-only guardrail and the SKILL.md frontmatter conventions (including the optional `tools-needed` list)

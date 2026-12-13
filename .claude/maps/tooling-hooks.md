@@ -1,5 +1,5 @@
 # tooling-hooks
-Generated: 2026-12-12 (193f0b4)
+Generated: 2026-12-13 (5968f5d)
 
 ## Structure
 - `tooling/hooks/README.md` — hook table (#1-#18, no #7), install commands, redacted reads, design rules for #17/#18 and limits (authoritative for hook behaviour)
@@ -19,7 +19,7 @@ Generated: 2026-12-12 (193f0b4)
 - `tooling/hooks/handoff-required.mjs` — #15 block Stop at the ~200k threshold until a valid handoff exists; one-shot `Handoff: switching model.` and `Run /clear.` lines
 - `tooling/hooks/loop-guard.mjs` — #17 thin wrapper: redirect (never block) when a turn is going in circles; calls `tooling/lib/loop-guard.mjs`
 - `tooling/hooks/repo-facts.mjs` — #18 thin wrapper: inject promoted facts at SessionStart, stage candidates after shell commands; calls `tooling/lib/repo-facts.mjs`
-- `tooling/hooks/guards.test.mjs`, `tooling/hooks/handoff-required.test.mjs`, `tooling/hooks/maps.test.mjs`, `tooling/hooks/session.test.mjs`, `tooling/hooks/ignore-redirect.test.mjs`, `tooling/hooks/redactor.test.mjs`, `tooling/hooks/secret-write-guard.test.mjs`, `tooling/hooks/loop-guard.test.mjs`, `tooling/hooks/repo-facts.test.mjs` — hook tests (353 tooling tests pass in total)
+- `tooling/hooks/guards.test.mjs`, `tooling/hooks/handoff-required.test.mjs`, `tooling/hooks/maps.test.mjs`, `tooling/hooks/session.test.mjs`, `tooling/hooks/ignore-redirect.test.mjs`, `tooling/hooks/redactor.test.mjs`, `tooling/hooks/secret-write-guard.test.mjs`, `tooling/hooks/loop-guard.test.mjs`, `tooling/hooks/repo-facts.test.mjs` — hook tests (375 tooling tests pass in total)
 
 ## Flow: hook evaluation
 **Purpose** — turns rules the skills state in prose into checks that always run. Each script is a thin entry around a pure `evaluate(input, ...)`; every one fails open (an error is exit 0 with a stderr line and no stdout), except #4 for reads of ignored files and #16 inside its three folders, which fail closed because a leak is worse than a block.
@@ -45,10 +45,11 @@ Generated: 2026-12-12 (193f0b4)
 ## Flow: loop guard (#17)
 **Purpose** — one redirect per turn when churn, failure noise and repeated errors all show up together (or the turn passes the output-token envelope while one signal is present); never blocks, silent below `minToolCalls` and past the handoff threshold.
 **Call order**
-1. `tooling/hooks/loop-guard.mjs` — folds each tool call of a prompt into state; read-only envelope lookup in the nudge path (an unreadable envelope falls back to the default limit); at Stop records the turn's output tokens and seeds the envelope from past transcripts
+1. `tooling/hooks/loop-guard.mjs` — folds each tool call of a prompt into state; read-only envelope lookup in the nudge path, which uses the saved `resolvedIds` and opens no report (an unreadable envelope falls back to the default limit); at Stop records the turn's output tokens and end time, marks the turn a shipped test or kevin report was written in (best effort, a failure never stops the sample being recorded) and seeds the envelope from past transcripts
 2. `tooling/lib/loop-guard.mjs` — rules, envelope and bounded seeding (see tooling-lib)
 **Side effects**
 - fs: `<project>/.claude/learned/loop-envelope.json`, its seed progress file and `.corrupt` copies (git-excluded); written atomically
+- fs read: `<project>/.claude/reports/` at Stop only (see tooling-lib); the hook never writes there
 - (no network, no model call)
 
 ## Flow: repo facts (#18)
@@ -64,7 +65,7 @@ Generated: 2026-12-12 (193f0b4)
 **Purpose** — keep a session resumable: at ~200k context, Stop is blocked until the project's `.claude/handoff/` handoff is valid, or on a typed `/handoff`.
 **Call order**
 1. the user-level context-threshold hook in ~/.claude/hooks (outside this repo) — sets the per-session threshold flag
-2. `tooling/hooks/handoff-required.mjs` — blocks Stop, announces `Handoff: switching model.` once (then stays silent until the daemon's prompt), dictates the `/clear` line once
+2. `tooling/hooks/handoff-required.mjs` — blocks Stop, announces `Handoff: switching model.` once (then stays silent until the daemon's prompt), dictates the `/clear` line once (also after a handoff write that needed a retry: the one-shot flag, not `stop_hook_active`, prevents a loop)
 3. the claude-monitor daemon switches the session to Haiku and prompts it; the main session writes the handoff file and a `LEDGER.md` row; `tooling/hooks/handoff-ledger.mjs` guards the ledger
 **Side effects**
 - fs: handoff `.md` and `LEDGER.md` row (written by the main session, on Haiku when the daemon switched it)
