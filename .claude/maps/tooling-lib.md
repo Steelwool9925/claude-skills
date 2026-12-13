@@ -1,49 +1,68 @@
 # tooling-lib
-Generated: 2026-12-10 (ec6b868)
+Generated: 2026-12-12 (193f0b4)
 
 ## Structure
 - `tooling/cli.mjs` — dispatcher: `node ~/.claude/skills/tooling/cli.mjs <module>.<export> '[...jsonArgs]'`
 - `tooling/run-tests.mjs` — runs every tooling test file, hooks included, in one process (run from the repo root)
 - `tooling/package.json` — no dependencies; Node 14.8+
 - `tooling/README.md` — module reference and the drift-guard regeneration steps
-- `tooling/config/complexity-scoring.json` — machine-readable mirror of the shared complexity-scoring doc, with a `_driftSnapshot` block
+- `tooling/config/complexity-scoring.json` — machine-readable mirror of the shared complexity-scoring doc, with a `_driftSnapshot` block and the `pricing` table
 - `tooling/lib/complexity-scoring.mjs` — model-tier and score lookups (`modelForGate`, `computeScore`, `scoreBand`)
 - `tooling/lib/git-orchestration.mjs` — cleanup-crew steps 1-4: stash, branch, restore; never resolves conflicts
 - `tooling/lib/commit-composer.mjs` — commit argv and guarded push (never main/master, never forced)
 - `tooling/lib/changelog.mjs` — `changes.md` gitignore entry and append-only entries
 - `tooling/lib/cross-repo-table.mjs` — formats the per-repo result table for cross-repo cleanup
 - `tooling/lib/plan-pruning.mjs` — report-only scan of finished plans safe to delete
-- `tooling/lib/ledger.mjs` — execute-plan ledger lines (`STAT` / `APPROVED` / `CORRECTIONS`) and the budget rollup
+- `tooling/lib/ledger.mjs` — execute-plan ledger lines (`STAT` / `APPROVED` / `CORRECTIONS`) and the budget rollup; the rollup prices the session through `token-cost`
 - `tooling/lib/roadmap.mjs` — reads and updates the roadmap register rows
 - `tooling/lib/coverage-summary.mjs` — parses lcov / Cobertura coverage into totals and per-file buckets
 - `tooling/lib/quiet-run.mjs` — runs a noisy command, writes full output to a file, returns a short summary
-- Tests beside each module: `tooling/cli.test.mjs`, `tooling/lib/complexity-scoring.test.mjs`, `tooling/lib/git-orchestration.test.mjs`, `tooling/lib/commit-composer.test.mjs`, `tooling/lib/changelog.test.mjs`, `tooling/lib/cross-repo-table.test.mjs`, `tooling/lib/plan-pruning.test.mjs`, `tooling/lib/ledger.test.mjs`, `tooling/lib/roadmap.test.mjs`, `tooling/lib/coverage-summary.test.mjs`, `tooling/lib/quiet-run.test.mjs`, `tooling/lib/drift-guard.test.mjs`
+- `tooling/lib/token-cost.mjs` — turns a transcript's per-message `usage` into an effective cost (cache reads and writes priced separately); reporting only, never a gate
+- `tooling/lib/redactor.mjs` — CLI face of the redaction core: `read` (masked text) and `scan` (line, label, confidence); fails closed
+- `tooling/lib/loop-guard.mjs` — rules behind hook #17: turn assessment, the per-project output-token envelope, bounded transcript seeding, atomic state files
+- `tooling/lib/repo-facts.mjs` — rules behind hook #18: candidate store, `list` / `promote` / `reject` / `render`; only `promote` writes the committed project facts file
+- `tooling/lib/tool-usage.mjs` — report-only: tools each skill used in session transcripts, diffed against its `tools-needed:` frontmatter
+- Tests beside each module: `tooling/cli.test.mjs`, `tooling/lib/complexity-scoring.test.mjs`, `tooling/lib/git-orchestration.test.mjs`, `tooling/lib/commit-composer.test.mjs`, `tooling/lib/changelog.test.mjs`, `tooling/lib/cross-repo-table.test.mjs`, `tooling/lib/plan-pruning.test.mjs`, `tooling/lib/ledger.test.mjs`, `tooling/lib/roadmap.test.mjs`, `tooling/lib/coverage-summary.test.mjs`, `tooling/lib/quiet-run.test.mjs`, `tooling/lib/token-cost.test.mjs`, `tooling/lib/redactor.test.mjs`, `tooling/lib/loop-guard.test.mjs`, `tooling/lib/repo-facts.test.mjs`, `tooling/lib/tool-usage.test.mjs`, `tooling/lib/drift-guard.test.mjs`
 
 ## Flow: skill calls a tooling function
 **Purpose** — replaces codeable, non-judgment skill steps with deterministic code, called through a fixed install path because skills run against arbitrary target repos and cannot import by relative path.
-**In / out** — in: `<module>.<export>` plus a JSON argument array (a single non-array value is wrapped); out: the JSON-stringified return value on stdout, exit 0, or an error on stderr, exit 1.
+**In / out** — in: `<module>.<export>` plus a JSON argument array (a single non-array value is wrapped); out: the JSON-stringified return value on stdout, exit 0 (an export flagged `rawOutput`, such as `redactor.read`, prints its string as-is), or an error on stderr, exit 1.
 **Call order**
 1. `tooling/cli.mjs` — resolves the module from `tooling/lib/` and spreads the JSON args
-2. `tooling/lib/*.mjs` — the named export runs (git, ledger, roadmap, scoring, coverage, quiet-run, changelog, commit-composer)
-3. `tooling/config/complexity-scoring.json` — read by `complexity-scoring.mjs` for every gate lookup
+2. `tooling/lib/*.mjs` — the named export runs (git, ledger, roadmap, scoring, coverage, quiet-run, changelog, commit-composer, token-cost, redactor, loop-guard, repo-facts, tool-usage)
+3. `tooling/config/complexity-scoring.json` — read by `complexity-scoring.mjs` for every gate lookup and by `token-cost.mjs` for prices
 **Side effects**
 - git: `git-orchestration.mjs` and `commit-composer.mjs` run local `git` (stash, branch, commit, push); hooks gate the commit and push (see tooling-hooks)
 - fs: `changelog.mjs` appends to `changes.md` and its gitignore; `ledger.mjs` and `roadmap.mjs` append or flip rows; `quiet-run.mjs` writes the command's full output to a file
+- fs: `repo-facts.promote` writes the committed project facts file (`facts.md` under `.claude/`); `loop-guard.seed` writes the git-excluded `.claude/learned/` state
 - process: `quiet-run.mjs` spawns the noisy command
-- (no network, queue or db)
+- (no network, queue or db; no model calls)
+
+## Flow: learned state (loop guard and repo facts)
+**Purpose** — the rules and stores behind hooks #17 and #18, kept in lib so they are testable without hook plumbing and callable by CLI (`loop-guard.seed`, `repo-facts.list`).
+**Call order**
+1. `tooling/hooks/loop-guard.mjs` / `tooling/hooks/repo-facts.mjs` — thin wrappers that call into lib on each event (see tooling-hooks)
+2. `tooling/lib/loop-guard.mjs` — `ensureLearned`, `readJson`, `writeJsonAtomic` give the shared atomic state; an unreadable state throws and writers skip rather than overwrite
+3. `tooling/lib/repo-facts.mjs` — imports those helpers, scans every command with `scanSecrets` from `tooling/hooks/redactor.mjs` before staging it
+**Side effects**
+- fs: `<project>/.claude/learned/` (git-excluded) holds the envelope, its seed progress and the candidates file
 
 ## Flow: drift guard
-**Purpose** — fail loudly if the shared complexity-scoring doc and the JSON mirror diverge.
+**Purpose** — fail loudly if the shared complexity-scoring doc and the JSON mirror diverge (model table, rubric bands, gate tables, pricing).
 **Call order**
-1. `tooling/lib/drift-guard.test.mjs` — re-extracts the model table, rubric bands and gate tables from the shared markdown and compares them with `_driftSnapshot`
+1. `tooling/lib/drift-guard.test.mjs` — re-extracts them from the shared markdown and compares them with `_driftSnapshot` and `pricing`
 **Side effects**
 - (none — test only)
 
 ## Interactions
-- calls tooling-hooks via `tooling/hooks/guards.test.mjs` (import) — `tooling/run-tests.mjs` aggregates the hook suites (also `tooling/hooks/handoff-required.test.mjs`, `tooling/hooks/maps.test.mjs`)
+- calls tooling-hooks via `tooling/hooks/redactor.mjs` (import) — `tooling/lib/redactor.mjs` and `tooling/lib/repo-facts.mjs` use the redaction core; `tooling/run-tests.mjs` also aggregates the hook suites
+- called by tooling-hooks via `tooling/lib/token-cost.mjs` (import) — `tooling/hooks/ceiling-guard.mjs` prices the session; the loop-guard and repo-facts hook tests import their lib counterparts
 - shares `map-codebase/harness.mjs` (hotspot) — the test harness every JS suite imports; changing it touches four domains
 
 ## Search hints
-CLI dispatcher -> `tooling/cli.mjs` (verified 2026-12-10; ~100 tokens to locate)
-model gates / scoring lookup -> `tooling/lib/complexity-scoring.mjs` (verified 2026-12-10; ~100 tokens to locate)
-module reference -> `tooling/README.md` (verified 2026-12-10; ~150 tokens to locate)
+CLI dispatcher -> `tooling/cli.mjs` (verified 2026-12-12; ~100 tokens to locate)
+model gates / scoring lookup -> `tooling/lib/complexity-scoring.mjs` (verified 2026-12-12; ~100 tokens to locate)
+module reference -> `tooling/README.md` (verified 2026-12-12; ~150 tokens to locate)
+cost from transcript usage -> `tooling/lib/token-cost.mjs` (verified 2026-12-12; ~100 tokens to locate)
+loop envelope / learned state -> `tooling/lib/loop-guard.mjs` (verified 2026-12-12; ~150 tokens to locate)
+promote a repo fact -> `tooling/lib/repo-facts.mjs` (verified 2026-12-12; ~100 tokens to locate)

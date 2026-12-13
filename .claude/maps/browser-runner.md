@@ -1,5 +1,5 @@
 # browser-runner
-Generated: 2026-12-10 (ec6b868)
+Generated: 2026-12-12 (193f0b4)
 
 ## Structure
 - `browser-runner/README.md` — install, commands and layout (authoritative for this domain)
@@ -26,5 +26,5 @@ Generated: 2026-12-10 (ec6b868)
 - shares `map-codebase/harness.mjs` (hotspot) — the test harness every JS suite imports; changing it touches four domains
 
 ## Search hints
-runner commands -> `browser-runner/README.md` (verified 2026-12-10; ~100 tokens to locate)
-session lifecycle -> `browser-runner/lib/session.mjs` (verified 2026-12-10; ~100 tokens to locate)
+runner commands -> `browser-runner/README.md` (verified 2026-12-12; ~100 tokens to locate)
+session lifecycle -> `browser-runner/lib/session.mjs` (verified 2026-12-12; ~100 tokens to locate)
