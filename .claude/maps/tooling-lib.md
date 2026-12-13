@@ -1,5 +1,5 @@
 # tooling-lib
-Generated: 2026-12-12 (193f0b4)
+Generated: 2026-12-13 (5968f5d)
 
 ## Structure
 - `tooling/cli.mjs` — dispatcher: `node ~/.claude/skills/tooling/cli.mjs <module>.<export> '[...jsonArgs]'`
@@ -19,7 +19,7 @@ Generated: 2026-12-12 (193f0b4)
 - `tooling/lib/quiet-run.mjs` — runs a noisy command, writes full output to a file, returns a short summary
 - `tooling/lib/token-cost.mjs` — turns a transcript's per-message `usage` into an effective cost (cache reads and writes priced separately); reporting only, never a gate
 - `tooling/lib/redactor.mjs` — CLI face of the redaction core: `read` (masked text) and `scan` (line, label, confidence); fails closed
-- `tooling/lib/loop-guard.mjs` — rules behind hook #17: turn assessment, the per-project output-token envelope, bounded transcript seeding, atomic state files
+- `tooling/lib/loop-guard.mjs` — rules behind hook #17: turn assessment, the per-project output-token envelope, bounded transcript seeding, atomic state files, and the report-grounded envelope (`resolveReports`, `resolvedTokens`, `readReportOutcomes`: shipped `TEST_REPORT_*` / `KEVIN_REPORT_*` mark resolved turns that may raise the limit)
 - `tooling/lib/repo-facts.mjs` — rules behind hook #18: candidate store, `list` / `promote` / `reject` / `render`; only `promote` writes the committed project facts file
 - `tooling/lib/tool-usage.mjs` — report-only: tools each skill used in session transcripts, diffed against its `tools-needed:` frontmatter
 - Tests beside each module: `tooling/cli.test.mjs`, `tooling/lib/complexity-scoring.test.mjs`, `tooling/lib/git-orchestration.test.mjs`, `tooling/lib/commit-composer.test.mjs`, `tooling/lib/changelog.test.mjs`, `tooling/lib/cross-repo-table.test.mjs`, `tooling/lib/plan-pruning.test.mjs`, `tooling/lib/ledger.test.mjs`, `tooling/lib/roadmap.test.mjs`, `tooling/lib/coverage-summary.test.mjs`, `tooling/lib/quiet-run.test.mjs`, `tooling/lib/token-cost.test.mjs`, `tooling/lib/redactor.test.mjs`, `tooling/lib/loop-guard.test.mjs`, `tooling/lib/repo-facts.test.mjs`, `tooling/lib/tool-usage.test.mjs`, `tooling/lib/drift-guard.test.mjs`
@@ -44,8 +44,10 @@ Generated: 2026-12-12 (193f0b4)
 1. `tooling/hooks/loop-guard.mjs` / `tooling/hooks/repo-facts.mjs` — thin wrappers that call into lib on each event (see tooling-hooks)
 2. `tooling/lib/loop-guard.mjs` — `ensureLearned`, `readJson`, `writeJsonAtomic` give the shared atomic state; an unreadable state throws and writers skip rather than overwrite
 3. `tooling/lib/repo-facts.mjs` — imports those helpers, scans every command with `scanSecrets` from `tooling/hooks/redactor.mjs` before staging it
+4. `tooling/lib/loop-guard.mjs` `resolveReports` — at Stop (called by the hook) and at the end of `seed`: opens only the first 8 KB of the 50 newest reports, marks the turn each shipped report was written in (first turn ending at or after the report mtime, within 15 min) in `resolvedIds`; with at least 3 resolved turns `envelopeFrom` may raise (never lower) the limit; the PostToolUse nudge path reads the saved `resolvedIds` and opens no report
 **Side effects**
-- fs: `<project>/.claude/learned/` (git-excluded) holds the envelope, its seed progress and the candidates file
+- fs: `<project>/.claude/learned/` (git-excluded) holds the envelope (now with `turns` and `resolvedIds`), its seed progress and the candidates file
+- fs read: `<project>/.claude/reports/TEST_REPORT_*` and `KEVIN_REPORT_*` (regular files only, never written); convention coupling to pipeline-skills, which writes them (a `KEVIN_REPORT_*` has only been tested on fixtures)
 
 ## Flow: drift guard
 **Purpose** — fail loudly if the shared complexity-scoring doc and the JSON mirror diverge (model table, rubric bands, gate tables, pricing).
@@ -66,3 +68,4 @@ module reference -> `tooling/README.md` (verified 2026-12-12; ~150 tokens to loc
 cost from transcript usage -> `tooling/lib/token-cost.mjs` (verified 2026-12-12; ~100 tokens to locate)
 loop envelope / learned state -> `tooling/lib/loop-guard.mjs` (verified 2026-12-12; ~150 tokens to locate)
 promote a repo fact -> `tooling/lib/repo-facts.mjs` (verified 2026-12-12; ~100 tokens to locate)
+report-grounded envelope -> `tooling/lib/loop-guard.mjs` function `resolveReports` (verified 2026-12-13; ~100 tokens to locate)
