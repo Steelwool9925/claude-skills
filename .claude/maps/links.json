@@ -1,19 +1,19 @@
 {
- "generated": "2026-12-10",
- "headSha": "ec6b868",
+ "generated": "2026-12-13",
+ "headSha": "bf548cf",
  "mode": "domains",
  "clusters": [
   {
    "name": "claude-monitor",
-   "files": 35
+   "files": 40
   },
   {
    "name": "tooling-lib",
-   "files": 24
+   "files": 32
   },
   {
    "name": "tooling-hooks",
-   "files": 15
+   "files": 24
   },
   {
    "name": "map-codebase",
@@ -36,11 +36,19 @@
   {
    "from": "tooling-lib",
    "to": "tooling-hooks",
-   "imports": 4,
+   "imports": 10,
    "seams": [
+    "tooling/lib/redactor.mjs -> tooling/hooks/redactor.mjs",
     "tooling/run-tests.mjs -> tooling/hooks/guards.test.mjs",
-    "tooling/run-tests.mjs -> tooling/hooks/handoff-required.test.mjs",
-    "tooling/run-tests.mjs -> tooling/hooks/maps.test.mjs"
+    "tooling/run-tests.mjs -> tooling/hooks/handoff-required.test.mjs"
+   ]
+  },
+  {
+   "from": "tooling-hooks",
+   "to": "tooling-lib",
+   "imports": 1,
+   "seams": [
+    "tooling/hooks/ceiling-guard.mjs -> tooling/lib/token-cost.mjs"
    ]
   }
  ],
@@ -59,17 +67,17 @@
  "featurePaths": [],
  "coverage": {
   "js": {
-   "files": 57,
-   "resolved": 95,
-   "external": 169,
+   "files": 76,
+   "resolved": 143,
+   "external": 232,
    "unresolved": 20
   },
   "cs": {
-   "files": 31,
-   "resolved": 51,
+   "files": 36,
+   "resolved": 70,
    "external": 0,
    "unresolved": 0,
-   "typesIndexed": 38
+   "typesIndexed": 48
   },
   "py": {
    "files": 4,
@@ -79,8 +87,14 @@
   }
  },
  "unmapped": {
-  "count": 4,
-  "ambiguous": [],
-  "imported": []
+  "count": 6,
+  "ambiguous": [
+   "tooling/lib/loop-guard.mjs",
+   "tooling/lib/repo-facts.mjs"
+  ],
+  "imported": [
+   "tooling/lib/loop-guard.mjs",
+   "tooling/lib/repo-facts.mjs"
+  ]
  }
 }

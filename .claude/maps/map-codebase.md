@@ -1,5 +1,5 @@
 # map-codebase (the tool)
-Generated: 2026-12-10 (ec6b868)
+Generated: 2026-12-12 (193f0b4)
 
 ## Structure
 - `map-codebase/SKILL.md` — skill instructions: model floor, preflight, modes, domain carving, publishing
@@ -42,5 +42,5 @@ Generated: 2026-12-10 (ec6b868)
 - shares `map-codebase/harness.mjs` (hotspot) — owned here, imported by the test suites of tooling-lib, tooling-hooks and browser-runner
 
 ## Search hints
-map.mjs subcommands -> `map-codebase/map.mjs` function `cli` (verified 2026-12-10; ~150 tokens to locate)
-per-folder CLAUDE.md logic -> `map-codebase/claudemd.mjs` (verified 2026-12-10; ~100 tokens to locate)
+map.mjs subcommands -> `map-codebase/map.mjs` function `cli` (verified 2026-12-12; ~150 tokens to locate)
+per-folder CLAUDE.md logic -> `map-codebase/claudemd.mjs` (verified 2026-12-12; ~100 tokens to locate)

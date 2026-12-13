@@ -1,8 +1,8 @@
 # claude-monitor
-Generated: 2026-12-10 (ec6b868)
+Generated: 2026-12-12 (193f0b4)
 
 ## Structure
-- `claude-monitor/README.md` — layout, build/test and hook install (authoritative for this domain)
+- `claude-monitor/README.md` — layout, build/test, hook install and the update-after-pull steps (authoritative for this domain)
 - `claude-monitor/ClaudeMonitor.sln` — solution: daemon, core, inject helper, tests, spike tool
 - `claude-monitor/src/ClaudeMonitor/Program.cs` — daemon entry: single-instance guard, poll loop over the selected session
 - `claude-monitor/src/ClaudeMonitor/Options.cs` — command-line options (data dir, live, quiet time, confirm timeout, inject path)
@@ -14,6 +14,7 @@ Generated: 2026-12-10 (ec6b868)
 - `claude-monitor/src/ClaudeMonitor.Core/Orchestrator.cs` — act on a detection once: rate-limit, confirm, send `/clear`, then the read-handoff line
 - `claude-monitor/src/ClaudeMonitor.Core/SwitchPrompt.cs` — recognises the hook's `Handoff: switching model.` line (strict: short message, ends on that line)
 - `claude-monitor/src/ClaudeMonitor.Core/ModelSwitchStore.cs` — `model-switch.json`: the model saved before the Haiku switch, keyed by Claude pid, 30 minute TTL
+- `claude-monitor/src/ClaudeMonitor.Core/TranscriptProbe.cs` — `HasTextSince(path, offset, text)`: did a typed line reach the transcript (JSON-escaped, relaxed encoder so quotes match); the daemon passes it to the orchestrator to confirm the write prompt landed
 - `claude-monitor/src/ClaudeMonitor.Core/RateLimiter.cs` — cooldown and per-window cap per session
 - `claude-monitor/src/ClaudeMonitor.Core/ActedStore.cs` — persisted set of message uuids already acted on
 - `claude-monitor/src/ClaudeMonitor.Core/DecisionLog.cs` — append-only log of each decision and its reason
@@ -27,9 +28,9 @@ Generated: 2026-12-10 (ec6b868)
 - `claude-monitor/hook/register.js` — SessionStart hook: finds the Claude process and writes the session registration
 - `claude-monitor/hook/install-hook.js` — adds or removes the SessionStart entry in a settings file (timestamped backup first)
 - `claude-monitor/hook/register.test.js`, `claude-monitor/hook/install-hook.test.js` — hook tests (`node:test`)
-- `claude-monitor/tests/ClaudeMonitor.Core.Tests/ClearPromptTests.cs`, `claude-monitor/tests/ClaudeMonitor.Core.Tests/DetectorTests.cs`, `claude-monitor/tests/ClaudeMonitor.Core.Tests/OrchestratorTests.cs`, `claude-monitor/tests/ClaudeMonitor.Core.Tests/HandoffResolverTests.cs`, `claude-monitor/tests/ClaudeMonitor.Core.Tests/SessionRegistryTests.cs`, `claude-monitor/tests/ClaudeMonitor.Core.Tests/SessionSelectorTests.cs`, `claude-monitor/tests/ClaudeMonitor.Core.Tests/SessionTailTests.cs`, `claude-monitor/tests/ClaudeMonitor.Core.Tests/SingleInstanceTests.cs`, `claude-monitor/tests/ClaudeMonitor.Core.Tests/SafetyTests.cs`, `claude-monitor/tests/ClaudeMonitor.Core.Tests/BaselineTests.cs`, `claude-monitor/tests/ClaudeMonitor.Core.Tests/TranscriptParserTests.cs`, `claude-monitor/tests/ClaudeMonitor.Core.Tests/Fx.cs` — xUnit tests and fixtures
+- `claude-monitor/tests/ClaudeMonitor.Core.Tests/ClearPromptTests.cs`, `claude-monitor/tests/ClaudeMonitor.Core.Tests/DetectorTests.cs`, `claude-monitor/tests/ClaudeMonitor.Core.Tests/OrchestratorTests.cs`, `claude-monitor/tests/ClaudeMonitor.Core.Tests/HandoffResolverTests.cs`, `claude-monitor/tests/ClaudeMonitor.Core.Tests/SessionRegistryTests.cs`, `claude-monitor/tests/ClaudeMonitor.Core.Tests/SessionSelectorTests.cs`, `claude-monitor/tests/ClaudeMonitor.Core.Tests/SessionTailTests.cs`, `claude-monitor/tests/ClaudeMonitor.Core.Tests/SingleInstanceTests.cs`, `claude-monitor/tests/ClaudeMonitor.Core.Tests/SafetyTests.cs`, `claude-monitor/tests/ClaudeMonitor.Core.Tests/BaselineTests.cs`, `claude-monitor/tests/ClaudeMonitor.Core.Tests/ModelSwitchTests.cs`, `claude-monitor/tests/ClaudeMonitor.Core.Tests/TranscriptProbeTests.cs`, `claude-monitor/tests/ClaudeMonitor.Core.Tests/TranscriptParserTests.cs`, `claude-monitor/tests/ClaudeMonitor.Core.Tests/Fx.cs` — xUnit tests and fixtures
 - `claude-monitor/tools/spike/EchoConsole/Program.cs` — console-injection spike harness
-- `claude-monitor/docs/spike-findings.md`, `claude-monitor/docs/superpowers/specs/2026-10-14-claude-monitor-design.md`, `claude-monitor/docs/superpowers/plans/2026-10-14-claude-monitor.md` — spike results, design spec and plan
+- `claude-monitor/docs/spike-findings.md`, `claude-monitor/docs/superpowers/specs/2026-10-14-claude-monitor-design.md`, `claude-monitor/docs/superpowers/specs/2026-12-10-claude-monitor-model-switch-design.md`, `claude-monitor/docs/superpowers/plans/2026-10-14-claude-monitor.md` — spike results, design specs (the model-switch design's section 10 wins) and plan
 - `claude-monitor/artifacts/` (folder, prose only) — committed prebuilt daemon and `inject.exe` binaries; a snapshot of build output, not source; rebuild from `src/` when source changes
 
 ## Flow: closing message to /clear
@@ -52,6 +53,6 @@ Generated: 2026-12-10 (ec6b868)
 - (none)
 
 ## Search hints
-/clear detection rules -> `claude-monitor/src/ClaudeMonitor.Core/ClearPrompt.cs` (verified 2026-12-10; ~100 tokens to locate)
-daemon entry -> `claude-monitor/src/ClaudeMonitor/Program.cs` (verified 2026-12-10; ~100 tokens to locate)
-design and spike results -> `claude-monitor/docs/spike-findings.md` (verified 2026-12-10; ~100 tokens to locate)
+/clear detection rules -> `claude-monitor/src/ClaudeMonitor.Core/ClearPrompt.cs` (verified 2026-12-12; ~100 tokens to locate)
+daemon entry -> `claude-monitor/src/ClaudeMonitor/Program.cs` (verified 2026-12-12; ~100 tokens to locate)
+design and spike results -> `claude-monitor/docs/spike-findings.md` (verified 2026-12-12; ~100 tokens to locate)

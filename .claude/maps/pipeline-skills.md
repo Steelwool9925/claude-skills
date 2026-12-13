@@ -1,8 +1,8 @@
 # pipeline-skills
-Generated: 2026-12-10 (ec6b868)
+Generated: 2026-12-12 (193f0b4)
 
 ## Structure
-- `plan-feature/SKILL.md` — ADO ticket or description -> scored, three-tier `FEATURE_PLAN_<Name>.md`
+- `plan-feature/SKILL.md` — ADO ticket or description -> scored, three-tier `FEATURE_PLAN_<Name>.md`; declares `tools-needed` (checked by the tooling-lib `tool-usage` report)
 - `plan-feature/haiku.md` — `/haiku-split plan-feature` delegation rules
 - `execute-plan/SKILL.md` — executes an approved plan milestone by milestone under a 350k token ceiling
 - `execute-plan/roadmap.md` — `--roadmap` convergence loop (build, test-feature, kevin, corrections)
@@ -11,7 +11,7 @@ Generated: 2026-12-10 (ec6b868)
 - `test-feature/SKILL.md` — grades an implemented feature against its plan (`--optimism 1-5`)
 - `test-feature/trace.md` — end-to-end trace using systematic debugging
 - `test-feature/stack-checklists.md` — per-stack checklists
-- `kevin/SKILL.md` — careless first-time-user pass through the live frontend
+- `kevin/SKILL.md` — careless first-time-user pass through the live frontend; declares `tools-needed`
 - `kevin/e2e.md` — whole-project (multi-domain) mode
 - `kevin/haiku.md` — `/haiku-split kevin` delegation rules
 - `cleanup-crew/SKILL.md` — stash, branch, restore, refresh docs, reviewed commit and push
@@ -57,7 +57,7 @@ Generated: 2026-12-10 (ec6b868)
 - git/gh: branches, PRs, and with `--merge` merges (scoped to repos the plan names)
 
 ## Flow: pigeon and handoff
-**Purpose** — `pigeon/SKILL.md` chains eleven personas by handoff documents; persona 01 reads the maps, 02 calls `plan-feature`, 04 `execute-plan`, 05 `simplify`, 07 `test-feature` and `kevin`, 08 `security-review`, 11 `cleanup-crew`; 03 and 06 use `ui-ux-pro-max` (not mapped). `handoff/SKILL.md` arms the handoff hook and a Haiku subagent writes `.claude/handoff/<file>.md`.
+**Purpose** — `pigeon/SKILL.md` chains eleven personas by handoff documents; persona 01 reads the maps, 02 calls `plan-feature`, 04 `execute-plan`, 05 `simplify`, 07 `test-feature` and `kevin`, 08 `security-review`, 11 `cleanup-crew`; 03 and 06 use `ui-ux-pro-max` (not mapped). `handoff/SKILL.md` arms the handoff hook and the main session writes `.claude/handoff/<file>.md` itself (no subagent, no model switch, no `Run /clear.` line).
 **Side effects**
 - fs: pigeon run folder with `pigeon/templates/RUN_LOG.md` and handoff files
 - fs: `/handoff` writes `.claude/handoff/<file>.md` and a `LEDGER.md` row (written by the main session)
@@ -66,6 +66,6 @@ Generated: 2026-12-10 (ec6b868)
 - (none)
 
 ## Search hints
-pipeline chain / handoff order -> `README.md` (verified 2026-12-10; ~150 tokens to locate)
-roadmap loop details -> `execute-plan/roadmap.md` (verified 2026-12-10; ~100 tokens to locate)
-persona list -> `pigeon/personas/` (verified 2026-12-10; ~100 tokens to locate)
+pipeline chain / handoff order -> `README.md` (verified 2026-12-12; ~150 tokens to locate)
+roadmap loop details -> `execute-plan/roadmap.md` (verified 2026-12-12; ~100 tokens to locate)
+persona list -> `pigeon/personas/` (verified 2026-12-12; ~100 tokens to locate)

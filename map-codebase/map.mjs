@@ -439,7 +439,7 @@ export function ownedText (text) {
   const out = []
   let skip = false
   let fence = false
-  for (const line of text.split('\n')) {
+  for (const line of text.split(/\r?\n/)) { // CRLF maps: a trailing \r would defeat `.*$` below
     if (/^\s*(```|~~~)/.test(line)) fence = !fence
     if (!fence && /^##+\s/.test(line)) skip = CROSS_DOMAIN_SECTIONS.test(line)
     if (!skip) out.push(line)
