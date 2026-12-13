@@ -245,7 +245,15 @@ keeps the per-project output-token envelope. No network, no model calls; it neve
 - `assessTurn(turn, cfg, limit)` → whether a turn is stuck (churn, noise and repetition together, or tokens past
   `limit x backstopFactor` with at least one signal); `nudgeText(assessment)` → the one-line redirect (counts only).
 - `envelopeFrom(samples, cfg)` → the limit: the `envelopePercentile` of past turns' output tokens, or `defaultEnvelopeTokens`
-  below `minSamples`. State lives in `<project>/.claude/learned/loop-envelope.json` (git-excluded).
+  below `minSamples`. State lives in `<project>/.claude/learned/loop-envelope.json` (git-excluded). With a third argument
+  (`resolvedTokens(env)`), the percentile of **resolved** turns may *raise* the limit (`source: 'reports'`), never lower it,
+  and only with at least `minResolved` (3) of them.
+- `resolveReports(root, cfg)` marks, in `resolvedIds`, the turns a shipped report was written in. It reads the first
+  `reportReadBytes` (8 KB) of the `maxReports` (50) newest `TEST_REPORT_*` / `KEVIN_REPORT_*` files in `.claude/reports/`
+  (regular files only, never written). TEST counts as shipped when `## Verdict` starts with "ship" and `## Critical Failures`
+  is empty, `None` or `N/A`; KEVIN when the verdict starts with "usable" and no `[Critical]` item is under `## Issues`.
+  A report marks the first turn that ended at or after its mtime, within `reportMatchWindowMs` (15 min). Run at Stop and
+  at the end of `seed`; `readReportOutcomes` is the read-only view.
 - `seedStep(project, cfg)` parses at most `seedBudgetBytes` of one past transcript per call and saves its progress;
   `seed(root, transcriptDir, cfg)` is the one-off full run.
 - Defaults are `LOOP_DEFAULTS`, overridden by `loopGuard` in `tooling/hooks/hooks.config.json`.
