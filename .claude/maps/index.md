@@ -103,3 +103,7 @@ tools a skill uses vs declares -> `tooling/lib/tool-usage.mjs` (verified 2026-12
 | map-codebase.md | https://claude.ai/artifact/6qgVZxsu75CyHYFm7qpb7y |
 | pipeline-skills.md | https://claude.ai/artifact/9vKASLX7YHzcfDxXu93VQa |
 | shared-contracts.md | https://claude.ai/artifact/97C3tztusmH6GYKQdhr76v |
+| tooling-lib.md | https://claude.ai/artifact/WwZ8uD3UwLsKL5Es6Mzybh |
+| tooling-hooks.md | https://claude.ai/artifact/HpvcS1G8w7Ps13ETFVqxGH |
+| claude-monitor.md | https://claude.ai/artifact/D44Xo5AL5Xo7Nzx8mi2rxu |
+| browser-runner.md | https://claude.ai/artifact/ThPqMgGT46Z4L65LCFnRQX |
