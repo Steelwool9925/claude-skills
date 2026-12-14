@@ -33,7 +33,8 @@ const MODULES = {
   'loop-guard': () => import(libUrl('loop-guard.mjs')),
   'repo-facts': () => import(libUrl('repo-facts.mjs')),
   'tool-usage': () => import(libUrl('tool-usage.mjs')),
-  'skill-evals': () => import(libUrl('skill-evals.mjs'))
+  'skill-evals': () => import(libUrl('skill-evals.mjs')),
+  'skill-contracts': () => import(libUrl('skill-contracts.mjs'))
 }
 
 export function parseSpec (spec) {
