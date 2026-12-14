@@ -5,6 +5,13 @@ Read by `kevin/SKILL.md` §6 when the run is `--e2e`. Section numbers (6.1–6.5
 Replaces §3–§5 for this invocation. §1 (get the app running), §2 (persona) and §2b (every avenue)
 still apply, applied per-flow below.
 
+## Contents
+- 6.1 Cost checkpoint (every run, before touching the app)
+- 6.2 Per-domain coverage
+- 6.3 Cross-domain journey
+- 6.4 Report
+- 6.5 Onboarding doc (replaces §5 for this mode)
+
 ### 6.1 — Cost checkpoint (every run, before touching the app)
 
 - Read `.claude/maps/index.md` (container-level in a workspace) and count the domains and the

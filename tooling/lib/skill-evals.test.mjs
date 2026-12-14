@@ -129,3 +129,40 @@ test('this repo: no skill we own has an error finding', () => {
   const bad = r.skills.filter(s => !s.vendored).flatMap(s => s.findings.filter(f => f.severity === 'error').map(f => `${s.skill} [${f.rule}] ${f.message}`))
   assert.deepEqual(bad, [])
 })
+
+// ----------------------------------------------------------------------------- reference files
+
+function refRepo (files) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sr-'))
+  for (const [f, text] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true })
+    fs.writeFileSync(path.join(root, f), text)
+  }
+  return root
+}
+const long = n => Array.from({ length: n }, (_, i) => `line ${i}`).join('\n') + '\n'
+
+test('checkReferences: a reference file over 100 lines needs a table of contents at the top', () => {
+  const root = refRepo({ 'demo/SKILL.md': skill(GOOD), 'demo/big.md': '# Big\n\n' + long(120), 'demo/ok.md': '# Ok\n\n## Contents\n- a\n\n' + long(120), 'demo/small.md': long(50) })
+  const f = SE.checkReferences(root, 'demo')
+  assert.deepEqual(f.map(x => `${x.rule}:${x.file}`), ['reference-toc:demo/big.md'])
+  assert.equal(f[0].severity, 'warn')
+})
+
+test('checkReferences: a linked contents list counts as a table of contents', () => {
+  const root = refRepo({ 'demo/SKILL.md': skill(GOOD), 'demo/big.md': '# Big\n\n- [One](#one)\n- [Two](#two)\n\n' + long(120) })
+  assert.deepEqual(SE.checkReferences(root, 'demo'), [])
+})
+
+test('checkReferences: a reference file that points at another is nested too deep; CLAUDE.md is not a reference', () => {
+  const root = refRepo({ 'demo/SKILL.md': skill(GOOD), 'demo/a.md': 'See `b.md` first.\n', 'demo/b.md': 'standalone\n', 'demo/CLAUDE.md': '`a.md` and `b.md`\n' })
+  assert.deepEqual(SE.checkReferences(root, 'demo').map(x => `${x.rule}:${x.file}`), ['reference-depth:demo/a.md'])
+})
+
+test('checkRepo: reference findings are part of the report and never gate', () => {
+  const root = refRepo({ 'demo/SKILL.md': skill(GOOD), 'demo/big.md': long(130) })
+  const r = SE.checkRepo(root)
+  assert.equal(r.gating, 0)
+  assert.equal(r.warnings, 1)
+  assert.match(SE.report(root), /WARN demo\/big\.md \[reference-toc\]/)
+})

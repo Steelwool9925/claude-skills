@@ -24,7 +24,8 @@ export const LIMITS = {
   nameMax: 64,
   descriptionMax: 1024,
   listingMax: 1536, // description + when_to_use, as the Claude Code skill listing truncates it
-  bodyLines: 500
+  bodyLines: 500,
+  referenceToc: 100 // a reference file longer than this opens with a table of contents
 }
 
 /** Every frontmatter key the Claude Code docs list, plus `tools-needed` (this repo's own convention). */
@@ -144,6 +145,32 @@ export function checkSkill (folder, text) {
   return out
 }
 
+const hasContents = text => {
+  const head = text.split('\n').slice(0, 25).join('\n')
+  return /^#{1,3}\s*(table of contents|contents|toc)\b/im.test(head) || /^\s*[-*]\s*\[[^\]]+\]\(#/m.test(head)
+}
+
+/**
+ * Findings for a skill's reference files (the sibling .md files next to SKILL.md), per the docs: a reference file
+ * over 100 lines opens with a table of contents, and references stay one level deep (a reference file does not
+ * hand off to another reference file). Returns [{ rule, severity: 'warn', file, message }].
+ */
+export function checkReferences (root, folder) {
+  const dir = path.join(root, folder)
+  let names = []
+  try { names = fs.readdirSync(dir, { withFileTypes: true }).filter(e => e.isFile() && /\.md$/.test(e.name) && e.name !== 'SKILL.md' && e.name !== 'CLAUDE.md' && !/^LICENSE/i.test(e.name)).map(e => e.name) } catch { return [] }
+  const out = []
+  for (const n of names) {
+    let text = ''
+    try { text = fs.readFileSync(path.join(dir, n), 'utf8').replace(/\r\n/g, '\n') } catch { continue }
+    const lines = text.replace(/\n+$/, '').split('\n').length
+    if (lines > LIMITS.referenceToc && !hasContents(text)) out.push({ rule: 'reference-toc', severity: 'warn', file: `${folder}/${n}`, message: `${lines} lines with no table of contents at the top (the docs ask for one above ${LIMITS.referenceToc})` })
+    const nested = names.filter(o => o !== n && (text.includes('`' + o + '`') || text.includes('`' + folder + '/' + o + '`')))
+    if (nested.length) out.push({ rule: 'reference-depth', severity: 'warn', file: `${folder}/${n}`, message: `points at another reference file (${nested.join(', ')}); the docs keep references one level deep from SKILL.md` })
+  }
+  return out
+}
+
 /** Skill folders under `root` that hold a SKILL.md, sorted. */
 export function listSkills (root) {
   let names = []
@@ -159,7 +186,7 @@ export function checkRepo (root) {
   const skills = listSkills(root).map(skill => {
     let text = ''
     try { text = fs.readFileSync(path.join(root, skill, 'SKILL.md'), 'utf8') } catch (e) { return { skill, vendored: false, findings: [{ rule: 'read', severity: 'error', message: String(e.message) }] } }
-    return { skill, vendored: VENDORED.includes(skill), findings: checkSkill(skill, text) }
+    return { skill, vendored: VENDORED.includes(skill), findings: [...checkSkill(skill, text), ...checkReferences(root, skill)] }
   })
   const count = (sev, pred = () => true) => skills.filter(pred).reduce((n, s) => n + s.findings.filter(x => x.severity === sev).length, 0)
   return { skills, errors: count('error'), warnings: count('warn'), gating: count('error', s => !s.vendored) }
@@ -169,7 +196,7 @@ export function checkRepo (root) {
 export function report (root) {
   const r = checkRepo(root)
   const lines = []
-  for (const s of r.skills) for (const f of s.findings) lines.push(`${f.severity.toUpperCase()} ${s.skill}${s.vendored ? ' (vendored)' : ''} [${f.rule}] ${f.message}`)
+  for (const s of r.skills) for (const f of s.findings) lines.push(`${f.severity.toUpperCase()} ${s.skill}${f.file ? '/' + f.file.split('/').pop() : ''}${s.vendored ? ' (vendored)' : ''} [${f.rule}] ${f.message}`)
   lines.push(`${r.skills.length} skills, ${r.errors} errors (${r.gating} gating), ${r.warnings} warnings`)
   return lines.join('\n')
 }
