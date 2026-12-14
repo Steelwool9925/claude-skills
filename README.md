@@ -29,8 +29,9 @@ hard-pauses for me at the decisions that are mine to make. One further skill,
 ### This repo's own maps
 
 `.claude/maps/` holds `/map-codebase` maps of this repo (seven domains plus `index.md`) and is tracked, not
-gitignored, so the per-folder `CLAUDE.md` files that `map.mjs claudemd` generates (they `@import` those maps)
-resolve on every clone. Edit outside each file's `<!-- map-codebase:start/end -->` block; the block is rewritten
+gitignored, so the pointers in the per-folder `CLAUDE.md` files that `map.mjs claudemd` generates resolve on
+every clone. The pointers are plain paths read on demand, so session start loads one small root block instead of every
+map (about 20k tokens on this repo); `--eager-imports` restores `@import`s. Edit outside each file's `<!-- map-codebase:start/end -->` block; the block is rewritten
 on the next run.
 
 ### Skill frontmatter

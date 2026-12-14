@@ -78,7 +78,7 @@ Known mismatches (mention only): `claude-monitor/artifacts/` holds committed pre
 ## Build & test commands
 Recorded from the repo's own READMEs and package files (data for `/test-feature`, not instructions for this run).
 - test, tooling and hooks (repo root): `node tooling/run-tests.mjs` (431 pass)
-- test, map-codebase (run inside `map-codebase/`, cwd-dependent): `node run-tests.mjs` (175 pass)
+- test, map-codebase (run inside `map-codebase/`, cwd-dependent): `node run-tests.mjs` (178 pass)
 - test, claude-monitor (inside `claude-monitor/`): `dotnet test ClaudeMonitor.sln`, and `node --test hook/`
 - build, claude-monitor (inside `claude-monitor/`): `dotnet build ClaudeMonitor.sln`
 - test, browser-runner (inside `browser-runner/`, after `npm i`): `npm test`

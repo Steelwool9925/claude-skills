@@ -1651,7 +1651,7 @@ const VALUE_FLAGS = {
   '--root': 'root', '--max-age': 'maxAge', '--sites': 'sites', '--limit': 'limit'
 }
 const NUMERIC_FLAGS = new Set(['maxAge', 'sites', 'limit'])
-const BOOL_FLAGS = { '--full': 'full', '--workspace': 'workspace', '--write': 'write' }
+const BOOL_FLAGS = { '--full': 'full', '--workspace': 'workspace', '--write': 'write', '--eager-imports': 'eagerImports' }
 
 export function parseArgs (argv) {
   const flags = {
@@ -1686,7 +1686,9 @@ const USAGE =
   '  update [--full]                files changed since each map was generated, by owning map\n' +
   '  verify [--max-age <days>]      drift, case drift, empty maps, guardrail violations\n' +
   '  gitignore [--write]            report or add the pipeline artifact ignore entries\n' +
-  '  claudemd [--write] [--limit n] plan or write per-folder CLAUDE.md files (default limit 150 lines)\n' +
+  '  claudemd [--write] [--limit n] [--eager-imports]\n' +
+  '                                 plan or write per-folder CLAUDE.md files (default limit 150 lines; plain path pointers,\n' +
+  '                                 or @imports that load every map at session start with --eager-imports)\n' +
   '  workspace                      repo inventory for a container of 2+ repos\n' +
   '  edges [--sites n] [--limit n]  cross-repo integration candidates\n' +
   '  verify --workspace             drift across every repo in the workspace\n'
@@ -1907,7 +1909,7 @@ function claudemdCmd (root, flags) {
     return 5
   }
   const files = listFiles(root)
-  const plan = planClaudeMd({ root, files, limit, deps: { owners, assign: assignChanges, isDomainMap } })
+  const plan = planClaudeMd({ root, files, limit, eager: !!flags.eagerImports, deps: { owners, assign: assignChanges, isDomainMap } })
   const applied = flags.write ? applyClaudeMd(root, plan) : null
   const ignored = git(root, ['check-ignore', '-q', '.claude/maps/x.md']) !== null
   const warnings = []

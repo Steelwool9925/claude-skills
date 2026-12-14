@@ -73,13 +73,33 @@ const ctxFor = (extra = {}) => ({
 })
 const target = { file: 'src/orders/CLAUDE.md', kind: 'domain', domainDir: 'orders', slug: 'src-orders' }
 
-test('compose: a new file is just the managed block, with @imports relative to the folder', () => {
-  const r = composeFile({ target, existing: null, parts: blockParts(ctxFor()) })
+test('compose: eager mode writes @imports relative to the folder', () => {
+  const r = composeFile({ target, existing: null, parts: blockParts(ctxFor({ eager: true })) })
   assert.ok(r.text.startsWith(START) && r.text.trimEnd().endsWith(END))
   assert.match(r.text, /- Domain map: @\.\.\/\.\.\/\.claude\/maps\/orders\.md/)
   assert.match(r.text, /- calls billing: @\.\.\/billing\/CLAUDE\.md — charge on capture/)
   assert.match(r.text, /`src\/orders\/orders\.service\.ts` — capture/)
   assert.deepEqual(r.extra, [])
+})
+
+test('compose: the default writes plain path pointers, no @import to load at session start', () => {
+  const r = composeFile({ target, existing: null, parts: blockParts(ctxFor()) })
+  assert.ok(r.text.startsWith(START) && r.text.trimEnd().endsWith(END))
+  assert.match(r.text, /- Domain map: `\.\.\/\.\.\/\.claude\/maps\/orders\.md` \(read on demand; not auto-loaded\)/)
+  assert.match(r.text, /- calls billing: `\.\.\/billing\/CLAUDE\.md` — charge on capture/)
+  assert.match(r.text, /`src\/orders\/orders\.service\.ts` — capture/)
+  assert.ok(!/@[.\w/-]+\.md/.test(r.text), 'no @import in lazy mode')
+  assert.deepEqual(r.extra, [])
+})
+
+test('compose: lazy mode lists every called domain; the 5-import cap applies only to eager mode', () => {
+  const calls = Array.from({ length: 8 }, (_, i) => `- calls d${i} via \`x/y${i}.ts\` (import) — why ${i}`).join('\n')
+  const map = parseDomainMap('# Orders\n\n## Structure\n- `src/orders/a.ts` — a\n\n## Interactions\n' + calls + '\n')
+  const primary = Object.fromEntries(Array.from({ length: 8 }, (_, i) => ['d' + i, 'src/d' + i]))
+  const lazy = composeFile({ target, existing: null, parts: blockParts(ctxFor({ map, primary })) }).text
+  const eager = composeFile({ target, existing: null, parts: blockParts(ctxFor({ map, primary, eager: true })) }).text
+  assert.equal((lazy.match(/- calls d\d: `/g) || []).length, 8)
+  assert.equal((eager.match(/- calls d\d: @/g) || []).length, 5)
 })
 
 test('compose: hand-written text outside the markers survives byte for byte; the block is replaced in place; reruns are stable', () => {
@@ -108,7 +128,7 @@ test('compose: a start marker with no end marker is left alone and reported', ()
 
 test('compose: over the limit, the block spills its detail sections to .claude/maps/<domain>/ and keeps one @import', () => {
   const map = parseDomainMap('# Orders\n\n## Structure\n' + Array.from({ length: 30 }, (_, i) => `- \`src/orders/f${i}.ts\` — thing ${i}`).join('\n') + '\n\n## Interactions\n- calls billing via `x/y.ts` (import) — pay\n')
-  const r = composeFile({ target, existing: null, parts: blockParts(ctxFor({ map })), limit: 20 })
+  const r = composeFile({ target, existing: null, parts: blockParts(ctxFor({ map, eager: true })), limit: 20 })
   assert.ok(r.spilled && !r.split)
   assert.ok(lines(r.text) <= 20, `lines ${lines(r.text)}`)
   assert.match(r.text, /- More: @\.\.\/\.\.\/\.claude\/maps\/orders\/src-orders\.details\.md/)
@@ -204,12 +224,12 @@ test('CLI: claudemd needs domain maps (exit 5)', () => {
   assert.equal(run(root, 'claudemd').code, 5)
 })
 
-test('CLI: claudemd plans without writing, then --write creates folder + root CLAUDE.md that import each other', () => {
+test('CLI: claudemd --eager-imports plans without writing, then --write creates folder + root CLAUDE.md that import each other', () => {
   const root = fixture(LAYOUT)
   const dry = JSON.parse(run(root, 'claudemd').out)
   assert.deepEqual(dry.files.map(f => f.file).sort(), ['CLAUDE.md', 'src/billing/CLAUDE.md', 'src/orders/CLAUDE.md'])
   assert.ok(!fs.existsSync(path.join(root, 'src/orders/CLAUDE.md')))
-  const w = JSON.parse(run(root, 'claudemd', '--write').out)
+  const w = JSON.parse(run(root, 'claudemd', '--write', '--eager-imports').out)
   assert.equal(w.wrote.length, 3)
   const orders = read(root, 'src/orders/CLAUDE.md')
   assert.match(orders, /@\.\.\/\.\.\/\.claude\/maps\/orders\.md/)
@@ -218,8 +238,19 @@ test('CLI: claudemd plans without writing, then --write creates folder + root CL
   assert.match(rootText, /- Index: @\.claude\/maps\/index\.md/)
   assert.match(rootText, /- orders — @src\/orders\/CLAUDE\.md/)
   assert.match(rootText, /- billing — @src\/billing\/CLAUDE\.md/)
-  const again = JSON.parse(run(root, 'claudemd', '--write').out)
+  const again = JSON.parse(run(root, 'claudemd', '--write', '--eager-imports').out)
   assert.deepEqual(again.wrote, [])
+})
+
+test('CLI: claudemd with no flag writes lazy pointers; the root loads nothing else at session start', () => {
+  const root = fixture(LAYOUT)
+  JSON.parse(run(root, 'claudemd', '--write').out)
+  const rootText = read(root, 'CLAUDE.md')
+  assert.match(rootText, /- Index: `\.claude\/maps\/index\.md`/)
+  assert.match(rootText, /- orders — `src\/orders\/CLAUDE\.md`/)
+  assert.ok(!/@[.\w/-]+\.md/.test(rootText), 'root has no @import')
+  assert.ok(!/@[.\w/-]+\.md/.test(read(root, 'src/orders/CLAUDE.md')), 'folder file has no @import')
+  assert.deepEqual(JSON.parse(run(root, 'claudemd', '--write').out).wrote, []) // stable on rerun
 })
 
 test('CLI: an oversized hand-written CLAUDE.md is split on --write, the original text survives, and the ignored-destination warning appears', () => {

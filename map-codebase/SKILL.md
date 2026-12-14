@@ -135,9 +135,10 @@ does it deterministically.
   parent while the domain still owns 70% of it; a domain spanning folders gets one each, up to 12,
   the rest reported under `capped`), plus the repo root. Folders no domain owns get none.
 - **What goes in:** everything the script writes sits between `<!-- map-codebase:start -->` and
-  `<!-- map-codebase:end -->`: title, `@` import of the domain map, `## Files here` from the map's
-  `## Structure`, `## Interactions` with an `@` import of the CLAUDE.md of each domain it calls
-  (max 5). The root imports `index.md` and each domain's primary folder. Text outside the markers is
+  `<!-- map-codebase:end -->`: title, a pointer to the domain map, `## Files here` from the map's
+  `## Structure`, `## Interactions` with a pointer to the CLAUDE.md of each domain it calls. The root
+  points at `index.md` and each domain's primary folder. Pointers are backticked paths the agent reads
+  on demand; `--eager-imports` writes `@` imports instead (see Cost). Text outside the markers is
   the author's and is never rewritten; a block is replaced in place, a missing one is appended.
 - **Size limit (default 150 lines, `--limit n`)**, enforced on EVERY `CLAUDE.md` in the repo, not
   only generated ones. Over the limit: first the block's detail sections move to
@@ -151,8 +152,11 @@ does it deterministically.
 - **Gitignore caveat:** `.claude/maps/` is gitignored by default, so overflow files and the map
   imports exist only where map-codebase ran. Relay the `warnings` the command prints. Never tell the
   user a split `CLAUDE.md` is safe to commit unless its `.handwritten.md` is tracked.
-- **Cost:** `@` imports load when the file does. A folder CLAUDE.md pulls in its whole domain map, and
-  the root pulls in each domain's CLAUDE.md. Mention this once if the maps are large.
+- **Cost:** the default writes pointers, so session start loads only the root block. `--eager-imports`
+  writes `@` imports, which load with the file on every turn: the root then pulls in each domain's
+  CLAUDE.md and each of those its whole domain map (about 20k tokens on this repo, 7 maps). Use it only
+  when the maps are small. Overflow files (`details.md`, `handwritten.md`) always stay `@` imports, so
+  moved text still loads.
 
 `verify` reports, warn-only (never part of `ok`): `claudeMdOversized`, `claudeMdBrokenImports`
 (only inside generated regions, not the author's text) and `claudeMdMissing`.
@@ -418,7 +422,7 @@ with you, and you check every draft against source.
 
 ## Tests
 
-`node run-tests.mjs` in this directory. 175 tests, no dependencies, Node 14.8+.
+`node run-tests.mjs` in this directory. 178 tests, no dependencies, Node 14.8+.
 
 ## Next step
 
