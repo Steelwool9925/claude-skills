@@ -279,6 +279,21 @@ node ~/.claude/skills/tooling/cli.mjs repo-facts.promote '["<project root>","<id
 node ~/.claude/skills/tooling/cli.mjs repo-facts.reject  '["<project root>","<id>"]'
 ```
 
+## spend-report
+
+`tooling/lib/spend-report.mjs` — report-only: where the tokens go across every project under `~/.claude/projects`. Reads transcripts,
+prints counts and prices only (never a message or tool result), writes nothing, no model, no network.
+
+- `report(projectsDir?)` → plain text: session and project counts, the median first-turn context in tokens (the headline: it rides
+  on every later turn as a cache read, and repo changes such as `claudemd`'s lazy pointers move it), the token split by class, the
+  share of cache reads made at 200k+ context, then cost by model, by skill (a session's cost is split across the skills it invoked)
+  and by project. Dollars are API-equivalent via `token-cost`, beside the tokens, because a subscription meter may weight classes differently.
+- `sessionFacts(file)` → `{ firstContext, cacheRead, bigRead, skills }` for one transcript (main thread only, duplicate message ids once).
+
+```
+node ~/.claude/skills/tooling/cli.mjs spend-report.report
+```
+
 ## tool-usage
 
 `tooling/lib/tool-usage.mjs` — report-only: which tools each skill used in a project's session transcripts, diffed against

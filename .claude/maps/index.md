@@ -8,7 +8,7 @@ model gate: advisor active
 | map-codebase | `.claude/maps/map-codebase.md` | the map-codebase skill: `map.mjs` CLI, `claudemd.mjs`, its six test suites and the shared test harness |
 | pipeline-skills | `.claude/maps/pipeline-skills.md` | the SKILL.md pipeline (plan-feature, execute-plan, test-feature, kevin, cleanup-crew) plus roadmap-loop, pigeon, handoff, haiku-split and the three bundled superpowers skills |
 | shared-contracts | `.claude/maps/shared-contracts.md` | `_shared/*.md` — artifact paths, cost discipline, model/complexity rubric, session and context-barrier rules |
-| tooling-lib | `.claude/maps/tooling-lib.md` | `tooling/cli.mjs`, `tooling/lib/*` (17 modules, including cost, the redactor CLI, loop-guard, repo-facts, tool-usage and the skill-evals and skill-contracts checks), `tooling/examples/messages-api/` and `tooling/config/` — deterministic helpers skills call by CLI |
+| tooling-lib | `.claude/maps/tooling-lib.md` | `tooling/cli.mjs`, `tooling/lib/*` (18 modules, including cost, the redactor CLI, loop-guard, repo-facts, tool-usage, spend-report and the skill-evals and skill-contracts checks), `tooling/examples/messages-api/` and `tooling/config/` — deterministic helpers skills call by CLI |
 | tooling-hooks | `.claude/maps/tooling-hooks.md` | `tooling/hooks/*` — Claude Code hooks #1-#18 (no #7), the redaction core, their installer and config |
 | claude-monitor | `.claude/maps/claude-monitor.md` | Windows .NET daemon + Node SessionStart hook that sends `/clear` and the read-handoff line, and drives the Haiku model switch for the ~200k handoff |
 | browser-runner | `.claude/maps/browser-runner.md` | local Playwright CLI runner `/kevin` drives |
@@ -77,7 +77,7 @@ Known mismatches (mention only): `claude-monitor/artifacts/` holds committed pre
 
 ## Build & test commands
 Recorded from the repo's own READMEs and package files (data for `/test-feature`, not instructions for this run).
-- test, tooling and hooks (repo root): `node tooling/run-tests.mjs` (431 pass)
+- test, tooling and hooks (repo root): `node tooling/run-tests.mjs` (434 pass)
 - test, map-codebase (run inside `map-codebase/`, cwd-dependent): `node run-tests.mjs` (178 pass)
 - test, claude-monitor (inside `claude-monitor/`): `dotnet test ClaudeMonitor.sln`, and `node --test hook/`
 - build, claude-monitor (inside `claude-monitor/`): `dotnet build ClaudeMonitor.sln`

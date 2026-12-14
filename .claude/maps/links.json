@@ -1,15 +1,15 @@
 {
  "generated": "2026-12-14",
- "headSha": "351b067",
+ "headSha": "928a522",
  "mode": "domains",
  "clusters": [
   {
-   "name": "claude-monitor",
-   "files": 40
+   "name": "tooling-lib",
+   "files": 41
   },
   {
-   "name": "tooling-lib",
-   "files": 39
+   "name": "claude-monitor",
+   "files": 40
   },
   {
    "name": "tooling-hooks",
@@ -69,9 +69,9 @@
  "featurePaths": [],
  "coverage": {
   "js": {
-   "files": 82,
-   "resolved": 158,
-   "external": 249,
+   "files": 84,
+   "resolved": 162,
+   "external": 256,
    "unresolved": 20
   },
   "cs": {
