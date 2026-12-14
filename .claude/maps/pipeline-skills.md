@@ -1,5 +1,5 @@
 # pipeline-skills
-Generated: 2026-12-13 (5968f5d)
+Generated: 2026-12-14 (c5d539d)
 
 ## Structure
 - `plan-feature/SKILL.md` — ADO ticket or description -> scored, three-tier `FEATURE_PLAN_<Name>.md`; declares `tools-needed` (checked by the tooling-lib `tool-usage` report)
@@ -43,6 +43,7 @@ Generated: 2026-12-13 (5968f5d)
 - convention seam: `test-feature` and `kevin` reports in `.claude/reports/` are also read (first 8 KB, never written) by tooling-lib `tooling/lib/loop-guard.mjs` to mark shipped turns for the loop-guard envelope; their `## Verdict` and `## Critical Failures` / `## Issues` headings are therefore read by code, so renaming them breaks that signal silently
 - git: `cleanup-crew` is the only skill here that commits and pushes
 - ado: `plan-feature --ado <id>` is GET-only, through the ado-status helper (not in this repo)
+- convention seam: every `SKILL.md` here and each sibling reference `.md` (for example `kevin/e2e.md`, `kevin/haiku.md`) is linted by tooling-lib's skill evals and contract checks (hook #8 runs them after each edit): the description has no XML tags, a reference file over 100 lines opens with a contents list, references stay one level deep from `SKILL.md`, and every `cli.mjs <module>.<export>` or `_shared/…` path a skill names must resolve. The vendored skills (`systematic-debugging`, `test-driven-development`, `finishing-a-development-branch`, `ui-ux-pro-max`) are reported, never gating
 - shell: skills call tooling-lib through `node ~/.claude/skills/tooling/cli.mjs <module>.<export>` for model gates, ledger, git and commit steps
 
 ## Flow: roadmap convergence loop

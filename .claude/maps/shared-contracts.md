@@ -1,5 +1,5 @@
 # shared-contracts
-Generated: 2026-12-13 (5968f5d)
+Generated: 2026-12-14 (c5d539d)
 
 ## Structure
 - `_shared/pipeline-contract.md` — sole source of artifact paths, repo resolution, `<Name>` derivation, cost discipline, dispatch-surface rules, the read-only guardrail and the SKILL.md frontmatter conventions (including the optional `tools-needed` list)
@@ -13,7 +13,7 @@ Generated: 2026-12-13 (5968f5d)
 **Purpose** — the pipeline skills and `map-codebase` read these files by absolute path (`~/.claude/skills/_shared/...`) instead of restating rules, so a path format or a model ID changes in one place.
 **In / out** — in: none (pure reference docs, not executable); out: the artifact-path table, roadmap register format, model/complexity rubric and session rules every other domain depends on.
 **Call order**
-1. `_shared/pipeline-contract.md` — read by all pipeline skills and `map-codebase` for artifact paths, repo resolution, cost discipline and frontmatter conventions; the `tools-needed` convention is checked by tooling-lib's `tool-usage` report
+1. `_shared/pipeline-contract.md` — read by all pipeline skills and `map-codebase` for artifact paths, repo resolution, cost discipline and frontmatter conventions; the `tools-needed` convention is checked by tooling-lib's `tool-usage` report, and its artifact table is the allow-list tooling-lib's `skill-contracts` artifact-path check reads
 2. `_shared/complexity-scoring.md` — read by `plan-feature` (feature score) and `execute-plan` (task score); reused read-only by `test-feature` and `kevin` for their model-floor gate; the gate tables and the pricing table are mirrored into a JSON file owned by tooling-lib (`pricing` feeds `token-cost`), kept honest by the drift-guard test, so a price or model ID is edited in both in one change
 3. `_shared/session-rules.md` — read by the skills that gate the session's model or run tests
 4. `_shared/context-barrier-rules.md` — read before building any chained segment workflow (global `CLAUDE.md` mandates it)

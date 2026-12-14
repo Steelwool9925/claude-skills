@@ -1,5 +1,5 @@
 # tooling-hooks
-Generated: 2026-12-13 (5968f5d)
+Generated: 2026-12-14 (c5d539d)
 
 ## Structure
 - `tooling/hooks/README.md` — hook table (#1-#18, no #7), install commands, redacted reads, design rules for #17/#18 and limits (authoritative for hook behaviour)
@@ -13,13 +13,13 @@ Generated: 2026-12-13 (5968f5d)
 - `tooling/hooks/secret-write-guard.mjs` — #16 deny a high-confidence secret written into `.claude/handoff/`, `.claude/plans/` or `.claude/reports/`, ask on a weak match; fails closed inside that scope
 - `tooling/hooks/handoff-ledger.mjs` — #5 append-only guard on the handoff `LEDGER.md` and the exact row to write
 - `tooling/hooks/ceiling-guard.mjs` — #6 warns near the 350k per-milestone token ceiling after ledger writes (uses `token-cost` for the session figure)
-- `tooling/hooks/skills-repo-check.mjs` — #8 SKILL.md frontmatter lint and test runs, only inside this repo
+- `tooling/hooks/skills-repo-check.mjs` — #8 after an edit to a `SKILL.md` or a sibling reference `.md`, runs the checkout's skill evals and contracts (`skill-contracts.editReport`, run through the checkout's own CLI dispatcher), falling back to the shallow frontmatter lint when they cannot run; runs the tooling or map-codebase tests after edits there; only inside this repo
 - `tooling/hooks/skill-scope.mjs` — #9 write scope for plan-feature, test-feature and kevin
 - `tooling/hooks/map-hooks.mjs` — #10-#14 verify after map edits, deny publishing `links.json`, commit-time warnings, session note, regenerate stale links
 - `tooling/hooks/handoff-required.mjs` — #15 block Stop at the ~200k threshold until a valid handoff exists; one-shot `Handoff: switching model.` and `Run /clear.` lines
 - `tooling/hooks/loop-guard.mjs` — #17 thin wrapper: redirect (never block) when a turn is going in circles; calls `tooling/lib/loop-guard.mjs`
 - `tooling/hooks/repo-facts.mjs` — #18 thin wrapper: inject promoted facts at SessionStart, stage candidates after shell commands; calls `tooling/lib/repo-facts.mjs`
-- `tooling/hooks/guards.test.mjs`, `tooling/hooks/handoff-required.test.mjs`, `tooling/hooks/maps.test.mjs`, `tooling/hooks/session.test.mjs`, `tooling/hooks/ignore-redirect.test.mjs`, `tooling/hooks/redactor.test.mjs`, `tooling/hooks/secret-write-guard.test.mjs`, `tooling/hooks/loop-guard.test.mjs`, `tooling/hooks/repo-facts.test.mjs` — hook tests (375 tooling tests pass in total)
+- `tooling/hooks/guards.test.mjs`, `tooling/hooks/handoff-required.test.mjs`, `tooling/hooks/maps.test.mjs`, `tooling/hooks/session.test.mjs`, `tooling/hooks/ignore-redirect.test.mjs`, `tooling/hooks/redactor.test.mjs`, `tooling/hooks/secret-write-guard.test.mjs`, `tooling/hooks/loop-guard.test.mjs`, `tooling/hooks/repo-facts.test.mjs` — hook tests (431 tooling tests pass in total)
 
 ## Flow: hook evaluation
 **Purpose** — turns rules the skills state in prose into checks that always run. Each script is a thin entry around a pure `evaluate(input, ...)`; every one fails open (an error is exit 0 with a stderr line and no stdout), except #4 for reads of ignored files and #16 inside its three folders, which fail closed because a leak is worse than a block.
@@ -32,6 +32,16 @@ Generated: 2026-12-13 (5968f5d)
 - fs: `install.mjs` copies files and rewrites the user settings file (timestamped backup first)
 - fs: per-session hook state under `<os tmp>/claude-skill-hooks` (`handoff-required.mjs` threshold flag, one-shot announcements and silent-wait flag; `loop-guard.mjs` and `repo-facts.mjs` turn and pairing state)
 - (no network, queue or db)
+
+## Flow: skill lint on edit (#8)
+**Purpose** — an edit to a skill file is checked the moment it is written, so a broken description, a missing contents list or a dangling `cli.mjs` reference is reported in the same turn.
+**Call order**
+1. `tooling/hooks/skills-repo-check.mjs` — `evaluate` routes `<skill>/SKILL.md` and sibling reference `.md` files (not `CLAUDE.md`, `README.md` or licence files) to `deepLint`
+2. `tooling/hooks/skills-repo-check.mjs` `deepLint` — spawns the checkout's own CLI dispatcher with `skill-contracts.editReport` (30 s timeout); the checkout's CLI is used, so the lib modules need no entry in `install.mjs` `SUPPORT_FILES` and cannot go stale
+3. tooling-lib's `skill-contracts` module — returns finding lines (see tooling-lib); on any failure `deepLint` returns null and the shallow `lintSkillMd` runs instead
+**Side effects**
+- process: spawns one `node` child per skill edit
+- (no fs writes, network or model calls; passing edits stay silent, only findings are injected)
 
 ## Flow: redacted reads and secret-write guard (#4, #16)
 **Purpose** — files on the global ignore list are read masked, never raw, and secrets are kept out of the handoff, plan and report folders.
@@ -75,6 +85,7 @@ Generated: 2026-12-13 (5968f5d)
 - calls tooling-lib via `tooling/lib/token-cost.mjs` (import) — `tooling/hooks/ceiling-guard.mjs` prices the session for the ceiling warning; `tooling/hooks/loop-guard.mjs` and `tooling/hooks/repo-facts.mjs` call their lib counterparts
 - called by tooling-lib via `tooling/hooks/redactor.mjs` (import) — `tooling/lib/redactor.mjs` and `tooling/lib/repo-facts.mjs` use the redaction core; `tooling/run-tests.mjs` runs the hook suites
 - shares `map-codebase/harness.mjs` (hotspot) — every hook test imports it; changing it touches four domains
+- shells tooling-lib via `tooling/cli.mjs` (shell, not import) — `tooling/hooks/skills-repo-check.mjs` runs `skill-contracts.editReport` after a skill edit
 - shells map-codebase via `map-codebase/map.mjs` (shell, not import) — `tooling/hooks/map-hooks.mjs` runs `verify` and `links --write`
 
 ## Search hints
@@ -83,3 +94,4 @@ handoff gate logic -> `tooling/hooks/handoff-required.mjs` (verified 2026-12-12;
 protected branches / handoff sections / loopGuard / facts config -> `tooling/hooks/hooks.config.json` (verified 2026-12-12; ~50 tokens to locate)
 redaction core -> `tooling/hooks/redactor.mjs` (verified 2026-12-12; ~100 tokens to locate)
 installer support files -> `tooling/hooks/install.mjs` `SUPPORT_FILES` (verified 2026-12-12; ~100 tokens to locate)
+skill lint on edit -> `tooling/hooks/skills-repo-check.mjs` function `deepLint` (verified 2026-12-14; ~100 tokens to locate)

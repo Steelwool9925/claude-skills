@@ -418,7 +418,7 @@ with you, and you check every draft against source.
 
 ## Tests
 
-`node run-tests.mjs` in this directory. 174 tests, no dependencies, Node 14.8+.
+`node run-tests.mjs` in this directory. 175 tests, no dependencies, Node 14.8+.
 
 ## Next step
 
