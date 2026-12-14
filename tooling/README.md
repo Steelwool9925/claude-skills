@@ -284,14 +284,15 @@ node ~/.claude/skills/tooling/cli.mjs repo-facts.reject  '["<project root>","<id
 `tooling/lib/spend-report.mjs` — report-only: where the tokens go across every project under `~/.claude/projects`. Reads transcripts,
 prints counts and prices only (never a message or tool result), writes nothing, no model, no network.
 
-- `report(projectsDir?)` → plain text: session and project counts, the median first-turn context in tokens (the headline: it rides
+- `report(projectsDir?, since?)` → plain text (`since` is a `YYYY-MM-DD` date; older sessions are dropped): session and project counts, the median first-turn context in tokens (the headline: it rides
   on every later turn as a cache read, and repo changes such as `claudemd`'s lazy pointers move it), the token split by class, the
   share of cache reads made at 200k+ context, then cost by model, by skill (a session's cost is split across the skills it invoked)
-  and by project. Dollars are API-equivalent via `token-cost`, beside the tokens, because a subscription meter may weight classes differently.
+  and by project, plus a by-7-day-window table (cost, tokens and the Opus share of tokens) to line up with your usage meter. Dollars are API-equivalent via `token-cost`, beside the tokens, because a subscription meter may weight classes differently.
 - `sessionFacts(file)` → `{ firstContext, cacheRead, bigRead, skills }` for one transcript (main thread only, duplicate message ids once).
 
 ```
 node ~/.claude/skills/tooling/cli.mjs spend-report.report
+node ~/.claude/skills/tooling/cli.mjs spend-report.report '["<projects dir>","2026-12-01"]'   # only sessions since a date
 ```
 
 ## tool-usage

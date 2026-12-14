@@ -55,6 +55,23 @@ test('report: headline context, token split, per-skill split, per-model and per-
   assert.ok(!text.includes('SECRET-BODY'))
 })
 
+test('report: 7-day windows show the Opus share of tokens, and a since date drops older sessions', () => {
+  const root = projects({
+    'p/old.jsonl': jl(turn('o1', use(1, 1000, 0, 1))),
+    'p/new.jsonl': jl({ ...turn('n1', use(1, 3000, 0, 1)), message: { ...turn('n1', use(1, 3000, 0, 1)).message, model: 'claude-opus-5-5' } })
+  })
+  const old = new Date('2026-01-05T00:00:00Z')
+  fs.utimesSync(path.join(root, 'p/old.jsonl'), old, old)
+  const all = report(root)
+  assert.match(all, /by 7-day window/)
+  assert.match(all, /from 2026-01-01 .*opus 0% of tokens, 1 sessions/)
+  assert.match(all, /opus 100% of tokens, 1 sessions/)
+  const recent = report(root, '2026-06-01')
+  assert.match(recent, /sessions 1 in 1 projects/)
+  assert.ok(!recent.includes('2026-01-01'))
+  assert.match(report(root, 'nonsense'), /bad date/)
+})
+
 test('report: a missing folder or an empty one is a plain message, and the transcripts are left untouched', () => {
   assert.match(report(path.join(tmp(), 'nope')), /no transcripts under/)
   const root = projects({ 'p/s.jsonl': jl(turn('x', use(1, 2, 3, 4))) })

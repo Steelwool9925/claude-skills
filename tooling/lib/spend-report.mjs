@@ -56,20 +56,29 @@ export function sessionFacts (file) {
 }
 
 /** Builds the report for `projectsDir` (default `~/.claude/projects`). Returns plain text, one line per fact. */
-export function report (projectsDir = path.join(os.homedir(), '.claude', 'projects')) {
+export function report (projectsDir = path.join(os.homedir(), '.claude', 'projects'), since) {
+  const sinceMs = since ? Date.parse(since) : 0
+  if (since && Number.isNaN(sinceMs)) return `bad date '${since}': use YYYY-MM-DD`
   let projects
   try { projects = fs.readdirSync(projectsDir).filter(n => fs.statSync(path.join(projectsDir, n)).isDirectory()) } catch { return `no transcripts under ${projectsDir}` }
   const byModel = {}
   const bySkill = {}
   const byProject = {}
   const firsts = []
+  const byWeek = {}
   const tot = { usd: 0, sessions: 0, cacheRead: 0, bigRead: 0, write: 0, output: 0, input: 0 }
   for (const p of projects) {
     for (const n of fs.readdirSync(path.join(projectsDir, p)).filter(f => f.endsWith('.jsonl'))) {
       const file = path.join(projectsDir, p, n)
-      let cost, facts
+      let cost, facts, mtime
+      try { mtime = fs.statSync(file).mtimeMs } catch { continue }
+      if (mtime < sinceMs) continue
       try { cost = sessionCost(file); facts = sessionFacts(file) } catch { continue }
       tot.sessions++
+      const wk = new Date(Math.floor(mtime / 6048e5) * 6048e5).toISOString().slice(0, 10)
+      const w = byWeek[wk] ||= { usd: 0, sessions: 0, tokens: 0, opus: 0 }
+      w.usd += cost.usd; w.sessions++
+      for (const l of cost.lines) { const tk = l.input + l.output + l.cacheRead + l.write5m + l.write1h; w.tokens += tk; if (/opus/i.test(l.model)) w.opus += tk }
       tot.usd += cost.usd
       tot.cacheRead += facts.cacheRead
       tot.bigRead += facts.bigRead
@@ -100,6 +109,8 @@ export function report (projectsDir = path.join(os.homedir(), '.claude', 'projec
     'by model:'
   ]
   for (const [m, v] of Object.entries(byModel).sort((a, b) => b[1].usd - a[1].usd)) out.push(`  ${m} $${v.usd.toFixed(2)} (${pct(v.usd, tot.usd)}%) read ${k(v.cacheRead)} write ${k(v.write)} out ${k(v.output)}`)
+  out.push('by 7-day window (windows start Thursday UTC, session counted by its last write; line them up with your usage meter):')
+  for (const [d, v] of Object.entries(byWeek).sort().slice(-8)) out.push(`  from ${d} $${v.usd.toFixed(2)} tokens ${k(v.tokens)} opus ${pct(v.opus, v.tokens)}% of tokens, ${v.sessions} sessions`)
   out.push('by skill (session cost split across the skills it invoked):')
   for (const [s, v] of Object.entries(bySkill).sort((a, b) => b[1].usd - a[1].usd).slice(0, 12)) out.push(`  ${s} $${v.usd.toFixed(2)} (${pct(v.usd, tot.usd)}%) in ${v.sessions} sessions`)
   out.push('by project:')

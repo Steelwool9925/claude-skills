@@ -19,7 +19,7 @@ Generated: 2026-12-14 (c5d539d)
 - `tooling/hooks/handoff-required.mjs` — #15 block Stop at the ~200k threshold until a valid handoff exists; one-shot `Handoff: switching model.` and `Run /clear.` lines
 - `tooling/hooks/loop-guard.mjs` — #17 thin wrapper: redirect (never block) when a turn is going in circles; calls `tooling/lib/loop-guard.mjs`
 - `tooling/hooks/repo-facts.mjs` — #18 thin wrapper: inject promoted facts at SessionStart, stage candidates after shell commands; calls `tooling/lib/repo-facts.mjs`
-- `tooling/hooks/guards.test.mjs`, `tooling/hooks/handoff-required.test.mjs`, `tooling/hooks/maps.test.mjs`, `tooling/hooks/session.test.mjs`, `tooling/hooks/ignore-redirect.test.mjs`, `tooling/hooks/redactor.test.mjs`, `tooling/hooks/secret-write-guard.test.mjs`, `tooling/hooks/loop-guard.test.mjs`, `tooling/hooks/repo-facts.test.mjs` — hook tests (434 tooling tests pass in total)
+- `tooling/hooks/guards.test.mjs`, `tooling/hooks/handoff-required.test.mjs`, `tooling/hooks/maps.test.mjs`, `tooling/hooks/session.test.mjs`, `tooling/hooks/ignore-redirect.test.mjs`, `tooling/hooks/redactor.test.mjs`, `tooling/hooks/secret-write-guard.test.mjs`, `tooling/hooks/loop-guard.test.mjs`, `tooling/hooks/repo-facts.test.mjs` — hook tests (435 tooling tests pass in total)
 
 ## Flow: hook evaluation
 **Purpose** — turns rules the skills state in prose into checks that always run. Each script is a thin entry around a pure `evaluate(input, ...)`; every one fails open (an error is exit 0 with a stderr line and no stdout), except #4 for reads of ignored files and #16 inside its three folders, which fail closed because a leak is worse than a block.
