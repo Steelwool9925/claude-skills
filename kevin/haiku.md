@@ -1,6 +1,6 @@
 # kevin — Haiku delegation reference
 
-Read by `kevin/SKILL.md` when launched as `/haiku-split kevin`. Section numbers cited below refer to `kevin/SKILL.md` (and `kevin/e2e.md` for §6.x).
+Read by `kevin/SKILL.md` when launched as `/haiku-split kevin`. Section numbers cited below refer to `kevin/SKILL.md`; the §6.x subsections are the `--e2e` steps that its §6 sends you to.
 
 Applies **only** when launched as `/haiku-split kevin [--args "..."]`. Plain `/kevin` ignores this
 section. `--args` is verbatim, so write `--args "--plan <path>"`, `--args "--domain <name>"` or
