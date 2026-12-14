@@ -7,7 +7,7 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { spawnSync } from 'node:child_process'
 import { summarizeVerify, evaluateMapWrite, publishViolations, evaluatePublish, isCommitCommand, evaluateCommit, evaluateSessionStart, featurePathLines } from './map-hooks.mjs'
-import { lintSkillMd, evaluate as repoCheck, findSkillsRepo } from './skills-repo-check.mjs'
+import { lintSkillMd, evaluate as repoCheck, findSkillsRepo, deepLint } from './skills-repo-check.mjs'
 import { REGISTRY, SUPPORT_FILES, stripOurs, withOurs, check, copyHooks } from './install.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -118,6 +118,39 @@ test('skills-repo #8: routes edits to the right test runner and reports only fai
   assert.match(repoCheck(edit(path.join(REPO, 'tooling', 'lib', 'ledger.mjs')), fail).hookSpecificOutput.additionalContext, /tooling tests FAIL[\s\S]*FAIL  x/)
   assert.equal(repoCheck(edit(path.join(REPO, 'README.md')), fail), null)
   assert.equal(repoCheck(edit(path.join(os.tmpdir(), 'x', 'a.mjs')), fail), null)
+})
+
+test('skills-repo #8: SKILL.md and reference-file edits run the deep skill evals, with the shallow lint as fallback', () => {
+  const edit = f => ({ tool_name: 'Edit', tool_input: { file_path: f }, cwd: REPO })
+  const calls = []
+  const deep = lines => (root, folder, file) => { calls.push(`${folder}/${file}`); return lines }
+  const never = () => { throw new Error('tests must not run') }
+  // deep findings are injected as-is
+  const out = repoCheck(edit(path.join(REPO, 'kevin', 'SKILL.md')), never, deep(['ERROR kevin/SKILL.md [file-ref] cites x']))
+  assert.match(out.hookSpecificOutput.additionalContext, /ERROR kevin\/SKILL\.md \[file-ref\]/)
+  // a clean deep result is silent; so is a reference file with no findings
+  assert.equal(repoCheck(edit(path.join(REPO, 'kevin', 'SKILL.md')), never, deep([])), null)
+  assert.equal(repoCheck(edit(path.join(REPO, 'kevin', 'e2e.md')), never, deep([])), null)
+  assert.match(repoCheck(edit(path.join(REPO, 'kevin', 'haiku.md')), never, deep(['WARN kevin/haiku.md [reference-depth] x'])).hookSpecificOutput.additionalContext, /reference-depth/)
+  assert.deepEqual(calls, ['kevin/SKILL.md', 'kevin/SKILL.md', 'kevin/e2e.md', 'kevin/haiku.md'])
+  // not skill files: CLAUDE.md / README.md beside a SKILL.md, and md under tooling/_shared/docs never reach the deep lint
+  calls.length = 0
+  repoCheck(edit(path.join(REPO, 'kevin', 'CLAUDE.md')), never, deep(['x']))
+  repoCheck(edit(path.join(REPO, 'docs', 'plan.md')), () => ({ ok: true, lines: [] }), deep(['x']))
+  assert.deepEqual(calls, [])
+  // when the deep evals cannot run (null), SKILL.md falls back to the shallow frontmatter lint
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hook8-'))
+  fs.mkdirSync(path.join(tmp, 'tooling'), { recursive: true }); fs.mkdirSync(path.join(tmp, 'map-codebase')); fs.mkdirSync(path.join(tmp, 'demo'))
+  fs.writeFileSync(path.join(tmp, 'tooling', 'run-tests.mjs'), ''); fs.writeFileSync(path.join(tmp, 'map-codebase', 'run-tests.mjs'), '')
+  fs.writeFileSync(path.join(tmp, 'demo', 'SKILL.md'), '---\nname: other\ndescription: d\n---\n')
+  const fb = repoCheck({ tool_name: 'Write', tool_input: { file_path: path.join(tmp, 'demo', 'SKILL.md') }, cwd: tmp }, never, () => null)
+  assert.match(fb.hookSpecificOutput.additionalContext, /does not match its folder/)
+})
+
+test('skills-repo #8: deepLint runs the checkout CLI; null when the checkout predates the evals', () => {
+  assert.deepEqual(deepLint(REPO, 'kevin', 'SKILL.md'), [])
+  const old = fs.mkdtempSync(path.join(os.tmpdir(), 'hook8-old-'))
+  assert.equal(deepLint(old, 'kevin', 'SKILL.md'), null)
 })
 
 // ---------------------------------------------------------------------- install

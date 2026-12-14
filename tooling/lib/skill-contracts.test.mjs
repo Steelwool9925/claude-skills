@@ -114,3 +114,32 @@ test('this repo: every skill contract holds', async () => {
   const r = await SC.checkContracts(root)
   assert.deepEqual(r.findings.map(f => `${f.file} [${f.rule}] ${f.message}`), [])
 })
+
+// ----------------------------------------------------------------------------- editReport (hook #8)
+
+test('editReport: errors always show; a warning shows only for the file just edited', async () => {
+  const root = repo({
+    'kevin/SKILL.md': front('kevin') + KV_TEMPLATE + 'Cites `_shared/missing.md`.\n',
+    'kevin/haiku.md': 'See `e2e.md`.\n',
+    'kevin/e2e.md': 'standalone\n'
+  })
+  const skillEdit = await SC.editReport(root, 'kevin', 'SKILL.md')
+  assert.equal(skillEdit.length, 1)
+  assert.match(skillEdit[0], /^ERROR kevin\/SKILL\.md \[file-ref\] cites `_shared\/missing\.md`/)
+  const haikuEdit = await SC.editReport(root, 'kevin', 'haiku.md')
+  assert.ok(haikuEdit.some(l => /^WARN kevin\/haiku\.md \[reference-depth\]/.test(l)))
+  assert.ok(!skillEdit.some(l => /reference-depth/.test(l)))
+})
+
+test('editReport: frontmatter errors come with the contract errors; report-shape follows test-feature and kevin edits', async () => {
+  const root = repo({ 'test-feature/SKILL.md': front('wrong-name') + TF_TEMPLATE.replace('## Critical Failures\n', '') })
+  const lines = await SC.editReport(root, 'test-feature', 'SKILL.md')
+  assert.ok(lines.some(l => /\[name-matches-folder\]/.test(l)))
+  assert.ok(lines.some(l => /\[report-shape\]/.test(l)))
+})
+
+test('editReport: a clean skill is silent, and so is this repo for kevin', async () => {
+  assert.deepEqual(await SC.editReport(repo(), 'plan-feature', 'SKILL.md'), [])
+  const real = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
+  assert.deepEqual(await SC.editReport(real, 'kevin', 'SKILL.md'), [])
+})

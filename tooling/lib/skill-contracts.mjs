@@ -13,7 +13,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { listSkills, VENDORED } from './skill-evals.mjs'
+import { listSkills, VENDORED, checkSkill, checkReferences } from './skill-evals.mjs'
 import { parseReport } from './loop-guard.mjs'
 
 /** Skills that write or name pipeline artifacts; the artifact-path rule reads only these (map examples are noise). */
@@ -214,6 +214,29 @@ export async function checkContracts (root) {
     ...checkArtifactPaths(root)
   ]
   return { findings, errors: findings.filter(f => f.severity === 'error').length }
+}
+
+/**
+ * Findings for ONE edited file, as lines, for hook #8: the skill's frontmatter and reference-file findings plus the
+ * cross-file contract findings that point into its folder (and the loop-guard report-shape ones when the folder is
+ * test-feature or kevin). Errors always; a warning only when it is about the edited file itself, so a known
+ * warning elsewhere in the skill never nags on every edit. `file` is the path inside the folder (`SKILL.md`, `e2e.md`).
+ */
+export async function editReport (root, folder, file = 'SKILL.md') {
+  const here = `${folder}/${file}`
+  const own = []
+  try { own.push(...checkSkill(folder, fs.readFileSync(path.join(root, folder, 'SKILL.md'), 'utf8')).map(f => ({ ...f, file: `${folder}/SKILL.md` }))) } catch { /* no SKILL.md: nothing to lint */ }
+  own.push(...checkReferences(root, folder))
+  const files = markdownFiles(path.join(root, folder))
+  const contract = [
+    ...await checkCliRefs(root, files),
+    ...checkFileRefs(root, files, listSkills(root)),
+    ...(folder === 'test-feature' || folder === 'kevin' ? checkReportShapes(root) : []),
+    ...(PIPELINE_SKILLS.includes(folder) ? checkArtifactPaths(root).filter(f => f.file.startsWith(`${folder}/`)) : [])
+  ]
+  return [...own, ...contract]
+    .filter(f => f.severity === 'error' || f.file === here)
+    .map(f => `${f.severity.toUpperCase()} ${f.file} [${f.rule}] ${f.message}`)
 }
 
 /** CLI face: one line per finding plus a total. Report only. */
