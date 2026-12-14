@@ -1,6 +1,6 @@
 {
- "generated": "2026-12-13",
- "headSha": "5968f5d",
+ "generated": "2026-12-14",
+ "headSha": "c5d539d",
  "mode": "domains",
  "clusters": [
   {
@@ -9,7 +9,7 @@
   },
   {
    "name": "tooling-lib",
-   "files": 32
+   "files": 39
   },
   {
    "name": "tooling-hooks",
@@ -46,9 +46,11 @@
   {
    "from": "tooling-hooks",
    "to": "tooling-lib",
-   "imports": 1,
+   "imports": 3,
    "seams": [
-    "tooling/hooks/ceiling-guard.mjs -> tooling/lib/token-cost.mjs"
+    "tooling/hooks/ceiling-guard.mjs -> tooling/lib/token-cost.mjs",
+    "tooling/hooks/loop-guard.mjs -> tooling/lib/loop-guard.mjs",
+    "tooling/hooks/loop-guard.test.mjs -> tooling/lib/loop-guard.mjs"
    ]
   }
  ],
@@ -67,9 +69,9 @@
  "featurePaths": [],
  "coverage": {
   "js": {
-   "files": 76,
-   "resolved": 143,
-   "external": 232,
+   "files": 82,
+   "resolved": 158,
+   "external": 249,
    "unresolved": 20
   },
   "cs": {
@@ -87,13 +89,11 @@
   }
  },
  "unmapped": {
-  "count": 6,
+  "count": 5,
   "ambiguous": [
-   "tooling/lib/loop-guard.mjs",
    "tooling/lib/repo-facts.mjs"
   ],
   "imported": [
-   "tooling/lib/loop-guard.mjs",
    "tooling/lib/repo-facts.mjs"
   ]
  }

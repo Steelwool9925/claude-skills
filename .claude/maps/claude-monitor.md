@@ -1,5 +1,5 @@
 # claude-monitor
-Generated: 2026-12-13 (5968f5d)
+Generated: 2026-12-14 (c5d539d)
 
 ## Structure
 - `claude-monitor/README.md` — layout, build/test, hook install and the update-after-pull steps (authoritative for this domain)

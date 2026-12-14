@@ -289,13 +289,72 @@ the optional `tools-needed:` frontmatter list in its SKILL.md. Writes nothing; c
 - Attribution is per turn (one `promptId`): a slash command opening the turn (only when a SKILL.md resolves) or an earlier
   `Skill` tool call. Calls before the invocation and in turns with no skill are `unattributed`. Tool calls are de-duplicated by
   `tool_use` id. Subagent transcripts are not read. `Skill` is never reported as undeclared.
-- `tools-needed` is a comma list like `allowed-tools` but is not a permission list and is not linted. Last-resort or
+- `tools-needed` is a comma list like `allowed-tools` but is not a permission list; the only lint is `skill-evals`' check that
+  every tool it names is also granted by `allowed-tools`. Last-resort or
   one-mode tools are left off on purpose. Pilot manifests: `plan-feature`, `kevin`. Skill directories searched:
   `<root>/.claude/skills`, `<root>`, `~/.claude/skills`. See "Frontmatter conventions" in `_shared/pipeline-contract.md`.
 
 ```
 node ~/.claude/skills/tooling/cli.mjs tool-usage.report '["<project root>", ["kevin","plan-feature"]]'
 ```
+
+## skill-evals
+
+`tooling/lib/skill-evals.mjs` — deterministic checks on one SKILL.md at a time, from the limits in Anthropic's skills docs
+(`platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices`, `code.claude.com/docs/en/skills`). Report-only:
+reads files, writes nothing, calls no model and no network.
+
+- `parseSkill(text)` reads the frontmatter properly (folded `>` and literal `|` scalars, quoted values with colons, block
+  lists); hook #8's old regex read `description: >` as the character `>`.
+- `checkSkill(folder, text)` → `[{ rule, severity, message }]`. **Errors** (a repo invariant or a stated hard limit): missing or
+  mismatched `name`, name over 64 chars / not lowercase-hyphen / containing `anthropic` or `claude`, missing description,
+  description over 1,024 chars or holding an XML tag, description + `when_to_use` over 1,536, `tools-needed` not inside
+  `allowed-tools`. **Warnings** (guidance): description not third person or silent on when to use, unknown frontmatter key,
+  body over 500 lines, backslash file paths outside code fences.
+- `checkReferences(root, folder)` — warnings: a sibling reference `.md` over 100 lines with no contents list at the top, and a
+  reference file that points at another reference file (the docs keep references one level deep). `CLAUDE.md` is not a reference.
+- `checkRepo(root)` / `report(root)` scan every skill. The vendored skills (`VENDORED`: the three superpowers skills and
+  `ui-ux-pro-max`) are listed but never gate; `tooling/lib/skill-evals.test.mjs` fails on any error in a skill this repo owns.
+
+```
+node ~/.claude/skills/tooling/cli.mjs skill-evals.report '["<skills root>"]'
+```
+
+## skill-contracts
+
+`tooling/lib/skill-contracts.mjs` — the same kind of check across files: that what the skills say still matches what exists.
+Report-only.
+
+- `cli-ref`: every `cli.mjs <module>.<export>` a skill names is registered in `cli.mjs` and is a real exported function.
+- `file-ref`: every backticked `_shared/…`, `~/.claude/skills/…` or `<skill>/…` path a skill cites exists. Bare names such as
+  `index.md` are not checked: they are files in the target repo.
+- `report-shape`: the `test-feature` and `kevin` report templates keep the `## Verdict` option (`ship` / `usable`) and the
+  `## Critical Failures` / `## Issues` headings, and a report built from them still resolves through hook #17's `parseReport`.
+- `artifact-path`: every `.claude/plans/…` or `.claude/reports/…` file a pipeline skill cites is in the artifact table of
+  `_shared/pipeline-contract.md` (a `.round<k>.md` roadmap file is derived, not a separate artifact).
+- `checkContracts(root)` / `report(root)` scan the repo; `editReport(root, folder, file)` is what hook #8 runs after an edit:
+  the skill's own findings plus the contract findings that point into its folder, errors always and warnings only for the
+  edited file. `tooling/lib/skill-contracts.test.mjs` fails on any contract error in this repo.
+
+```
+node ~/.claude/skills/tooling/cli.mjs skill-contracts.report '["<skills root>"]'
+```
+
+## examples/messages-api
+
+`tooling/examples/messages-api/client.mjs` — a dependency-free example of the Claude Messages API for Node 14.8+ (`node:https`,
+no SDK, no `fetch`). Not used by any skill; it exists to show the pieces and to be tested without a key or the network.
+
+- `buildRequest` puts `cache_control` on the last system block and the last tool (prompt caching) and strips a tool's local `run`.
+- `createClient({ transport })` returns `send(body)`: retries 408/429/5xx/529 (honours `retry-after`, else 0.5 s, 1 s, 2 s…) and
+  throws an `ApiError` with the status and API error type otherwise. `stream: true` is assembled from SSE by `parseSSE` and
+  `collectStream`, which throws on an `error` event or a stream that ends before `message_stop`.
+- `runToolLoop` answers every `tool_use` block in one user message of `tool_result`s, turns a thrown tool error or unknown tool
+  into `is_error: true`, resumes `pause_turn`, stops at `maxTurns`, and prices each request at its own rates (`usdFor`, via
+  `token-cost`, cache reads and writes separate).
+- Model IDs come from `tooling/config/complexity-scoring.json` (`modelId('sonnet5')`), never a literal. The only real transport,
+  `httpsTransport`, reads `ANTHROPIC_API_KEY` from the environment and nothing else. The tests replay fixtures shaped from the
+  API docs, not recorded from a live call.
 
 ## Running the tests
 

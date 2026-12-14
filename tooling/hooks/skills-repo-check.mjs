@@ -2,7 +2,10 @@
 // skills-repo-check.mjs — PostToolUse on Write/Edit/MultiEdit. Hook #8. Repo-specific.
 // Only acts when the edited file sits inside a checkout of this skills repo (an ancestor holding
 // both tooling/run-tests.mjs and map-codebase/run-tests.mjs); everywhere else it is silent.
-//   <skill>/SKILL.md          -> frontmatter lint (fences, name == folder, description present)
+//   <skill>/SKILL.md          -> the checkout's own skill evals (tooling/lib/skill-contracts.mjs `editReport`: docs limits,
+//                                tools-needed, reference files, cli/file/report/artifact contracts); falls back to the
+//                                shallow frontmatter lint below (fences, name == folder, description) when they cannot run
+//   <skill>/<file>.md         -> the same evals for a reference file beside a SKILL.md (warnings about that file only)
 //   tooling/** or _shared/**  -> node tooling/run-tests.mjs
 //   map-codebase/**.mjs|json  -> node map-codebase/run-tests.mjs
 // Passing runs stay silent; only failures are injected, trimmed to the failing lines.
@@ -29,6 +32,19 @@ export function lintSkillMd (text, folderName) {
   return problems
 }
 
+/**
+ * The checkout's own skill evals for one edited file, as lines; null when they cannot run (a checkout from before
+ * they existed, a crash, a timeout), so the caller can fall back. Runs the checkout's CLI, not an installed copy,
+ * which is why this needs no entry in install.mjs SUPPORT_FILES and cannot go stale.
+ */
+export function deepLint (root, folder, file, timeout = 30000) {
+  const cli = path.join(root, 'tooling', 'cli.mjs')
+  if (!fs.existsSync(path.join(root, 'tooling', 'lib', 'skill-contracts.mjs'))) return null
+  const r = spawnSync(process.execPath, [cli, 'skill-contracts.editReport', JSON.stringify([root, folder, file])], { encoding: 'utf8', timeout, windowsHide: true })
+  if (r.status !== 0) return null
+  try { const lines = JSON.parse(r.stdout); return Array.isArray(lines) ? lines.map(String) : null } catch { return null }
+}
+
 export function runTests (root, runner, timeout = 90000) {
   // map-codebase's older tests resolve map.mjs against the working directory, so that suite must
   // run from its own folder (`node run-tests.mjs` inside map-codebase/, as its README says).
@@ -41,7 +57,7 @@ export function runTests (root, runner, timeout = 90000) {
   return { ok: false, lines: lines.length ? lines : out.split(/\r?\n/).slice(-8) }
 }
 
-export function evaluate (input, run = runTests) {
+export function evaluate (input, run = runTests, deep = deepLint) {
   if (!/^(Write|Edit|MultiEdit)$/.test(input.tool_name || '')) return null
   const f = targetPath(input)
   if (!f) return null
@@ -52,9 +68,17 @@ export function evaluate (input, run = runTests) {
   if (rel.startsWith('..') || rel.startsWith('browser-runner/') || rel.includes('node_modules/')) return null
   const msgs = []
   if (/^[^/]+\/SKILL\.md$/.test(rel)) {
-    let text = ''
-    try { text = fs.readFileSync(abs, 'utf8') } catch { return null }
-    for (const p of lintSkillMd(text, rel.split('/')[0])) msgs.push(`${rel}: ${p}`)
+    const folder = rel.split('/')[0]
+    const lines = deep(root, folder, 'SKILL.md')
+    if (lines) msgs.push(...lines)
+    else {
+      let text = ''
+      try { text = fs.readFileSync(abs, 'utf8') } catch { return null }
+      for (const p of lintSkillMd(text, folder)) msgs.push(`${rel}: ${p}`)
+    }
+  } else if (/^[^/]+\/[^/]+\.md$/.test(rel) && !/\/(CLAUDE|README|LICENSE[^/]*)\.md$/i.test(rel) && !/^(tooling|_shared|map-codebase|docs)\//.test(rel) && fs.existsSync(path.join(root, rel.split('/')[0], 'SKILL.md'))) {
+    const lines = deep(root, rel.split('/')[0], rel.split('/')[1])
+    if (lines) msgs.push(...lines)
   } else if (/^(tooling|_shared)\//.test(rel) && /\.(mjs|json|md)$/.test(rel)) {
     const r = run(root, path.join(root, 'tooling', 'run-tests.mjs'))
     if (!r.ok) msgs.push('tooling tests FAIL after this edit:', ...r.lines)
