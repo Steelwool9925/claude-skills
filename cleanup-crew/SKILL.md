@@ -1,5 +1,6 @@
 ---
 name: cleanup-crew
+model: sonnet
 description: Stash, branch off an up-to-date base, restore, refresh README/changelog, reviewed conventional commit and push ready for a PR. Also run by /execute-plan per milestone. Use for /cleanup-crew.
 disable-model-invocation: false
 allowed-tools: Bash(git *), Bash(node *), Read, Write, Edit, Glob, Grep, AskUserQuestion

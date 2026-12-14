@@ -326,9 +326,15 @@ Every skill's `SKILL.md` frontmatter uses these fields:
   diffs what a skill used against this list, from the project's transcripts, and writes nothing. Only
   `name` and `description` are linted; this field is not.
 - `description` + `when_to_use` together stay **under 1,536 characters**.
-- **No `model:` field.** A skill runs in the calling session's model; model gating is done by the
-  skill's own steps against `_shared/complexity-scoring.md`. `cleanup-crew` in particular has no
-  `model:` field.
+- **`model:` pins a skill only when no gate can ask for more.** A skill with a gate in
+  `_shared/complexity-scoring.md` (`plan-feature`, `execute-plan`, `test-feature`, `kevin`, `pigeon`,
+  `roadmap-loop`, and `haiku-split`, which runs gated targets) runs in the calling session's model, so
+  its own steps can ask for Opus. A skill whose floor is Sonnet or lower in every mode is pinned, so an
+  Opus session default does not double its cost: `cleanup-crew` and `map-codebase` (`sonnet`), `handoff`
+  (`haiku`, the tier the context-threshold handoff already runs on). `plan-feature` keeps its older
+  `model: sonnet` pin. Vendored skills are left as shipped. The `pigeon` personas are not skills: each
+  states a minimum in its `Required model:` line, only persona 8 needs Opus, and a session started on
+  Sonnet escalates once for it, because every model switch busts the prompt cache.
 - **`${CLAUDE_SKILL_DIR}` is not used.** Its expansion could not be verified (the invoked skill body
   is cached for the session), so skills keep fixed `~/.claude/skills/<skill>/` paths; the skill
   invocation already prints its base directory.

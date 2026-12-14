@@ -1,5 +1,6 @@
 ---
 name: handoff
+model: haiku
 description: Write the project handoff now, before the ~200k context threshold. The main session writes a markdown file under .claude/handoff/ and a LEDGER row; no /clear line. Use for /handoff.
 disable-model-invocation: true
 allowed-tools: Write, Edit, Bash(git *), Bash(date *), Read, Glob

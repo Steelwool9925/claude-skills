@@ -1,5 +1,6 @@
 ---
 name: map-codebase
+model: sonnet
 description: Build or refresh architecture maps of a repo or workspace, with the feature paths and domain-to-domain seams agents need to traverse it: before planning, when none exist, or when a drift check reports stale paths. Use for /map-codebase.
 argument-hint: '[--update] [--verify]'
 disable-model-invocation: false
