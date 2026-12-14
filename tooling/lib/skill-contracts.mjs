@@ -223,3 +223,5 @@ export async function report (root) {
   lines.push(`${r.errors} contract errors`)
   return lines.join('\n')
 }
+
+report.rawOutput = true // the CLI prints these lines as text, not as a JSON string

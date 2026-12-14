@@ -86,3 +86,10 @@ test('CLI: a thrown error from the underlying module surfaces, not swallowed', (
   const stderr = runExpectFail(['complexity-scoring.modelForGate', '["featureLevel", 99]'])
   assert.match(stderr, /score out of range/)
 })
+
+test('CLI: an async export is awaited, and a rawOutput report prints as plain lines', () => {
+  const out = run(['skill-contracts.report', JSON.stringify([join(__dirname, '..')])])
+  assert.match(out, /\d+ contract errors$/) // a Promise would have printed "{}"
+  const evals = run(['skill-evals.report', JSON.stringify([join(__dirname, '..')])])
+  assert.match(evals, /\d+ skills, \d+ errors/)
+})

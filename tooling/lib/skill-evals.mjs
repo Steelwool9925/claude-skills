@@ -173,3 +173,5 @@ export function report (root) {
   lines.push(`${r.skills.length} skills, ${r.errors} errors (${r.gating} gating), ${r.warnings} warnings`)
   return lines.join('\n')
 }
+
+report.rawOutput = true // the CLI prints these lines as text, not as a JSON string
