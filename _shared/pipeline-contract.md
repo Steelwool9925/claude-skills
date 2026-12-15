@@ -46,8 +46,11 @@ never add it to `.gitignore` and a repo's own `.gitignore` should not either.
 | Map index + search hints | `.claude/maps/index.md` | map-codebase | all |
 | Domain interaction graph | `.claude/maps/links.json` | map-codebase (`map.mjs links --write`) | map-codebase `verify`, plan-feature, execute-plan |
 | Feature plan | `.claude/plans/FEATURE_PLAN_<Name>.md` | plan-feature | execute-plan, test-feature |
+| Fix plan | `.claude/plans/FEATURE_PLAN_<Name>-fixes.md` | plan-feature (`--fixes`) | execute-plan |
 | Roadmap register | `.claude/roadmap.md` | plan-feature, execute-plan | plan-feature, execute-plan |
 | Execution ledger | `.claude/plans/<Name>.ledger.md` | execute-plan | execute-plan (resume), test-feature |
+| Fix-plan ledger | `.claude/plans/<Name>-fixes.ledger.md` | execute-plan | execute-plan (resume) |
+| Test plan (user-approved) | `.claude/reports/TEST_PLAN_<Name>.md` | test-feature | test-feature, pigeon test-engineer |
 | Test report | `.claude/reports/TEST_REPORT_<Name>.md` | test-feature | execute-plan (correction loop) |
 | Kevin (UAT) report | `.claude/reports/KEVIN_REPORT_<Name>.md` | kevin | execute-plan (correction loop) |
 | Kevin E2E report | `.claude/reports/KEVIN_REPORT_e2e-<ISO date>.md` | kevin (`--e2e`) | execute-plan (correction loop) |
@@ -166,7 +169,9 @@ feature are trivially associated:
 .claude/reports/TEST_REPORT_12345.md
 ```
 
-Never invent a second name for the same feature midway through the pipeline.
+Never invent a second name for the same feature midway through the pipeline. The one exception is a
+fix plan after failed testing: it keeps `<Name>` and adds the suffix `-fixes`
+(`FEATURE_PLAN_<Name>-fixes.md`, `<Name>-fixes.ledger.md`), so the original plan stays untouched.
 
 ---
 

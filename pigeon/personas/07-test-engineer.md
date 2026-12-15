@@ -13,17 +13,20 @@ tests, the coverage gate and the headless harness; this persona keeps only what 
    Do not re-run tests, coverage or the harness yourself. If CI is red on tests, coverage or the
    harness, that is a blocking issue (see Next). If there is no PR/run yet, say so and continue,
    noting CI was not yet available.
-2. Run `test-feature --optimism 4` against the implementation — grading the implementation against
-   the plan.
-   - **Blocking issues found:** stop here — do not run `kevin`. See Next, blocking case.
-   - **Passes:** continue.
-3. Run `kevin` wherever the change has a frontend to click through, as a careless first-time user.
-   Browser work goes through Playwright; Chrome MCPs only as `kevin/SKILL.md` §1's last resort,
-   with the user's confirmation.
+2. Run `test-feature` against the implementation — grading the implementation against the plan.
+   It writes and gets the user's approval of `.claude/reports/TEST_PLAN_<Name>.md` before running
+   anything (the approval is the user's, not this persona's), runs every checklist item, and gates
+   adequacy. A failure does not stop the run and does not skip step 3.
+3. Run `kevin` wherever the change has a frontend to click through, as a careless first-time user,
+   **even when `test-feature` or CI failed**. Browser work goes through Playwright; Chrome MCPs only
+   as `kevin/SKILL.md` §1's last resort, with the user's confirmation.
 4. Reason about the resource budget: expected CPU/memory/frame-time footprint for the target
    hardware, and whether the change plausibly exceeds it. This is a judgment call from the code and
    `test-feature`'s findings; no container load test.
    - **A resource constraint the task did not account for:** see Next, resource case.
+5. Collect everything that failed: red CI checks, FAIL, BLOCKED and open or `code-wrong` items and
+   deviations from `test-feature`, and `kevin`'s Critical and Major issues. All of it goes forward
+   together, not one source at a time.
 
 ## Automation
 
@@ -40,16 +43,18 @@ issues missed, a resource budget that is too optimistic — before writing the h
 ## Write the handoff
 
 Use `templates/handoff.md`. Context carried forward: plan path, ledger path, `test-feature`'s
-report path (`.claude/reports/TEST_REPORT_<Name>.md`), `kevin`'s report path
-(`.claude/reports/KEVIN_REPORT_<Name>.md`) if it ran. Body: CI status, `test-feature` findings,
-`kevin` findings if run, the resource-budget reasoning.
+report path (`.claude/reports/TEST_REPORT_<Name>.md`), the approved test plan
+(`.claude/reports/TEST_PLAN_<Name>.md`), `kevin`'s report path
+(`.claude/reports/KEVIN_REPORT_<Name>.md`) if it ran. Body: CI status, `test-feature` findings and
+its gate sentence, `kevin` findings if run, the resource-budget reasoning.
 
 ## Next
 
-- CI red on tests/coverage/harness, or `test-feature` found blocking issues:
-  Persona: software-developer
-  Reason: <n> blocking issues found — <explicit, specific instructions on what's wrong and why
-  it must be fixed before shipping>.
+- CI red on tests/coverage/harness, `test-feature` not ship-ready (a FAIL, an inadequate gate or an
+  unsettled deviation) or `kevin` found Critical or Major issues:
+  Persona: business-aligner
+  Reason: <n> failures across CI, test-feature and kevin — <the report paths and the failed items>;
+  plan the fixes in `FEATURE_PLAN_<Name>-fixes.md`.
 - A resource constraint the task did not account for:
   Persona: task-researcher
   Reason: task did not account for this resource constraint — needs re-scoping at the root.

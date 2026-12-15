@@ -3,7 +3,8 @@ Required model: Sonnet 5.5 (claude-sonnet-5-5); Opus 5.5 (claude-opus-5-5) only 
 
 Receives: the task researcher's refined problem statement and Decision record, and the
 `ui-designer` handoff (a UI design, or a note that no UI surface is involved). The plan is written
-here, after the UI design, so its checklists can cite the design.
+here, after the UI design, so its checklists can cite the design. On a backward hop from
+`test-engineer` it receives the failures instead (see Fix-plan mode).
 
 ## Do
 
@@ -28,6 +29,15 @@ Before writing the handoff, stop and show the user the plan summary (path + one 
 count of checklist items per milestone (and how many are `user`-observed, which only they can
 mark), and the cost/timeline comparison, so they can align with the client before any code is
 written. Continue only once they say to proceed.
+
+## Fix-plan mode (backward hop from `test-engineer`)
+
+When the handoff comes from `test-engineer` it carries failures, not a new task. Skip the location
+search and the cost estimate. Run `plan-feature --fixes <Name>` over the failing reports and the red
+CI checks the handoff names, so the fixes get their own `.claude/plans/FEATURE_PLAN_<Name>-fixes.md`
+with its own milestones and `Done when` checklists; the original plan is left as it is. Call
+`advisor` on the fix plan, show it at the same hard pause as above (items per milestone, how many are
+`user`-observed), then route to `software-developer`, telling it to execute the fixes plan.
 
 ## Check the UI decision
 

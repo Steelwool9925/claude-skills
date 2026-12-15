@@ -13,8 +13,9 @@ its code-comment rule (comments say what the code does, never why, in 3-4 precis
 and its rule that a milestone is complete only when every `Done when` checklist item is ACHIEVED in
 the ledger, with the user's approval still following.
 
-On a backward hop from `ux-reviewer` or `test-engineer` carrying fix instructions, address them
-before writing this handoff.
+On a backward hop from `ux-reviewer` carrying fix instructions, address them before writing this
+handoff. After failed testing the hop arrives from `business-aligner` instead, naming a
+`FEATURE_PLAN_<Name>-fixes.md`: run `execute-plan` on that plan, not the original.
 
 ## Advisor
 

@@ -2,7 +2,7 @@
 name: plan-feature
 model: sonnet
 description: Turn an Azure DevOps ticket or description into a three-tier plan with File Impact Manifests, scored effort, milestones with verifiable done-when checklists, and pauses; writes only the plan. Use for /plan-feature.
-argument-hint: '[--ado <id> | "<description>"] [--design <ui-design-handoff>]'
+argument-hint: '[--ado <id> | "<description>"] [--design <ui-design-handoff>] [--fixes <Name>]'
 disable-model-invocation: false
 allowed-tools: Bash, Read, Write, Glob, Grep, AskUserQuestion, EnterPlanMode, ExitPlanMode, Skill
 tools-needed: Read, Write, Glob, Grep, Bash, AskUserQuestion, EnterPlanMode, ExitPlanMode
@@ -48,6 +48,16 @@ Carry both answers through the rest of this skill:
 - A roadmap item is also registered in `.claude/roadmap.md` — see the pipeline contract's
   artifact table and Section 6's Roadmap register.
 - A **future** roadmap item changes how Sections 4 and 5 read — see the callouts there.
+
+### Fix plan (`--fixes <Name>`)
+
+Used when a built feature failed testing. Skip the classification question: a fix plan is
+standalone and is never registered in the roadmap. The source is the failures, not a new
+description: read `.claude/reports/TEST_REPORT_<Name>.md`, `.claude/reports/KEVIN_REPORT_<Name>.md`
+if it exists, and the red CI checks the caller names. Write `.claude/plans/FEATURE_PLAN_<Name>-fixes.md`
+(never the original plan) with its own milestones, one per cluster of related failures, each with
+its own `Done when` checklist (Section 4) whose items re-check the failed test-plan items. The
+ledger for it is `.claude/plans/<Name>-fixes.ledger.md`.
 
 ### From Azure DevOps (`--ado <id>`)
 

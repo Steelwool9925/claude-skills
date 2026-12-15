@@ -28,6 +28,7 @@ const MODULES = {
   'coverage-summary': () => import(libUrl('coverage-summary.mjs')),
   ledger: () => import(libUrl('ledger.mjs')),
   'milestone-gate': () => import(libUrl('milestone-gate.mjs')),
+  'test-gate': () => import(libUrl('test-gate.mjs')),
   roadmap: () => import(libUrl('roadmap.mjs')),
   redactor: () => import(libUrl('redactor.mjs')),
   'token-cost': () => import(libUrl('token-cost.mjs')),

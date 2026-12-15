@@ -129,8 +129,9 @@ while the session is below Opus tier, the 350k budget ceiling, and a missing-inp
 
 ## C — Grade and correct (repeat until clean)
 
-1. `/test-feature --plan <plan> --optimism 3`. Before overwriting, copy the previous report to
-   `.claude/reports/<report>.round<k>.md`.
+1. `/test-feature --plan <plan>`. Before overwriting, copy the previous report to
+   `.claude/reports/<report>.round<k>.md`. The user approves the item's `TEST_PLAN_<Name>.md` once, on
+   the first pass; correction rounds reuse it, and only added scenarios or deviations go back to the user.
 2. `/kevin --plan <plan>`, same copying. If the plan touches **no frontend repo** (backend-only),
    skip kevin, write `LOOP | kevin=n/a (no frontend)` and let test-feature alone decide. If the plan
    does touch a frontend and no browser surface is available, stop and say so.

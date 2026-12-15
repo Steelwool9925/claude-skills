@@ -218,6 +218,27 @@ node ~/.claude/skills/tooling/cli.mjs ledger.approve '["<ledger>", 2]'
 
 Hook #19 (`approval-gate`) applies the same gate to an `APPROVED` line written by hand.
 
+## test-gate
+
+`tooling/lib/test-gate.mjs` — the approved test plan and the adequacy gate for `test-feature`. `test-feature` writes
+`.claude/reports/TEST_PLAN_<Name>.md` (`## Standard use` `- SU1 | …`, `## Scenarios` `- S1 | <source> | given/when/then`,
+`## Checklist` `- [ ] T1 | auto|user | SU1,S1 | <check> | expected: <exact result>`, and an `Approved: <date> by user` line).
+The run's verdicts go into the report as `## Checklist results` (`- T1 | PASS|FAIL|BLOCKED | by=claude|user | <evidence>`) and
+`## Deviations` (`- D1 | <what differs> | resolution=open|code-wrong|description-wrong`).
+
+- `parseTestPlan(text)`, `lintTestPlan(path)` / `lintTestPlanText(text)` — fail on a missing section, malformed or duplicate items,
+  an item covering an unknown id, a step or scenario no item covers, and vague expected results (the `milestone-gate` word list).
+- `parseResults(reportText)` — the latest verdict per item and the deviations.
+- `gate({ testPlanText, reportText })` / `gateFiles(planPath, reportPath)` → `{ approved, total, pass, fail, blocked, pending,
+  needsUser, uncovered, openDeviations, codeWrong, adequate, ok }`. `adequate` means approved, every item has a verdict with
+  evidence, every `user` item marked `by=user`, everything covered, no open deviation. `ok` (ship-ready) also needs no FAIL and no
+  `code-wrong` deviation. `formatGate(g)` words the result in one sentence.
+
+```
+node ~/.claude/skills/tooling/cli.mjs test-gate.lintTestPlan '["<TEST_PLAN path>"]'
+node ~/.claude/skills/tooling/cli.mjs test-gate.gateFiles '["<TEST_PLAN path>","<TEST_REPORT path>"]'
+```
+
 ## roadmap
 
 `tooling/lib/roadmap.mjs` — reads and updates the `.claude/roadmap.md` register
