@@ -220,6 +220,23 @@ bar for trivial chatter, not for a deliberate multi-x token jump — that decisi
 | "The user said work autonomously" | That lowers the bar for chatter, not for a large spend. |
 | "It's read-only, so spending is fine" | Read-only tokens cost the same as any other tokens. |
 
+## Code comments
+
+Every skill that writes or edits code follows this, and so does any brief it hands to Haiku. A
+comment says **what the code does**. It never says **why** the code was written that way.
+
+- **What, not why.** Describe the behaviour: inputs, effect, result. Never justify the choice: no
+  "because", "so that", "in order to", "to avoid", "workaround", "hack", "per the plan", "as
+  requested", no plan, ticket or milestone ids, no history ("changed from..."), no alternatives
+  considered, no TODO. Reasons belong in the commit message, the plan or the PR.
+- **3-4 lines at most, each one precise.** Name the actual values, parameters, conditions and
+  results: "Returns the rows whose Status is Open, newest first", not "Gets the data". A comment
+  that needs more than four lines means the code needs a better name or a split, not more prose.
+- **Every kind of comment.** Line, block and doc comments (XML `///`, JSDoc, docstrings) alike.
+- **Only where it helps.** A comment that repeats the name of what it sits on adds nothing; omit it.
+- **Existing comments.** Leave them alone, except where a task changes the lines a comment sits
+  on: then rewrite it to this rule or remove it.
+
 ## No subagents, anywhere
 
 **No pipeline skill ever spawns a subagent** — not `execute-plan`, not `map-codebase` or `kevin`'s

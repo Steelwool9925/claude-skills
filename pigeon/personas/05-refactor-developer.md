@@ -8,6 +8,9 @@ Receives: the plan's path, the ledger's path, the implementation summary.
 Pure cleanup pass, no logic changes. Use the `simplify` skill to review the changed code for
 readability, formatting and structure, and to assess whether the test suite accumulated so far
 can be consolidated — fewest tests that still cover the most ground, trimming redundant ones.
+Comments follow `_shared/pipeline-contract.md` "Code comments": `simplify` adds none that explain
+why, and rewrites or removes any such comment in the changed code (what the code does, 3-4 precise
+lines at most).
 
 ## Write the handoff
 

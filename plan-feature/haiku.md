@@ -23,7 +23,7 @@ separate run and needs its own user confirmation (`/haiku-split` §6).
 
 **Everything else stays with you:** the classification questions, the empty-ticket rule, the
 complexity score and model gate, `ui-ux-pro-max`, `EnterPlanMode`, the tier design, the scoring,
-milestones, every `AskUserQuestion`, `ExitPlanMode`, and writing `FEATURE_PLAN_<Name>.md`. You
+milestones and their `Done when` checklists, the checklist lint, every `AskUserQuestion`, `ExitPlanMode`, and writing `FEATURE_PLAN_<Name>.md`. You
 read the fetched or copied files yourself before relying on them; a Haiku `DONE` line is a claim.
 
 **Ordering.** Plan mode forbids writes, so run folders cannot be created inside it. Batches (a)

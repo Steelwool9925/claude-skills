@@ -17,8 +17,9 @@ yours; Haiku never runs them.
 
 **What Haiku does:** writes the code for one micro-task, nothing else. Tests stay with you: §3b
 needs the whole milestone's test files in view to extend, parameterize and sweep, which a
-single-file micro-task cannot see. Haiku briefs say "write no tests"; you write them after
-verifying the diff.
+single-file micro-task cannot see. Haiku briefs say "write no tests" and carry the code-comment rule
+(`_shared/pipeline-contract.md` "Code comments": what the code does, never why, 3-4 precise lines
+at most); you write the tests and rewrite any non-conforming comment when you verify the diff (§3).
 
 1. **Split every task finer.** After §2 scores a task, cut it into micro-tasks Haiku can do
    mechanically: one file or function, exact signatures and interfaces, an exact acceptance

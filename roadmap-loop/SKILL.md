@@ -28,8 +28,11 @@ These replace the per-step hard pauses *for this loop only*, and only inside thi
   `origin` remote (see Hosts). Nothing is hard-coded. The base branch is each repo's default
   branch, usually `main`; `main` below means that base branch. A plan that names a repo with no
   checkout or no recognised `origin` → stop and ask.
-- **Milestone approval:** a milestone is approved automatically when its own verification passes.
-  Write `APPROVED | milestone=<N> | by=roadmap-loop` to the ledger (plan-pruning reads the number).
+- **Milestone approval:** a milestone is approved automatically when every `auto` item of its
+  `Done when` checklist is ACHIEVED in the ledger. Approve through
+  `cli.mjs ledger.approve '["<ledger>", <N>, "roadmap-loop"]'`, which writes
+  `APPROVED | milestone=<N> | by=roadmap-loop` (plan-pruning reads the number) and refuses while any
+  item is open. A `user` item cannot be marked by this loop: stop and ask the user about it.
 - **Cleanup-crew pauses** (branch, base, commit message) are pre-answered — see step D.
 - **Merge, only when `--merge` is passed:** squash-merge a PR to `main` once every check is green,
   in the plan's deployment order (backend before frontend when the plan is silent), then delete the
@@ -114,9 +117,11 @@ or `LOOP | ticket=none` when there is none; both are fine and the loop continues
 Invoke `/execute-plan` on the row's plan in **single-plan mode** (never `--roadmap`; this loop is
 its own convergence loop). Two changes to its stops, nothing else:
 
-- **Milestone hard stop → verify and continue.** Run the milestone's own verification (the plan's
-  "Testable when" plus the repo's build and test commands). Pass → write the `APPROVED` line and go
-  on. Fail → fix it as `execute-plan` §4 would, without asking.
+- **Milestone hard stop → verify and continue.** Run the milestone's `Done when` checklist
+  (`ledger.check` a verdict per `auto` item) plus the repo's build and test commands. All
+  ACHIEVED and no `user` item → `ledger.approve` (the gate writes the `APPROVED` line) and go on.
+  A `user` item → ask the user, as `execute-plan` §6 does. Fail → fix it as `execute-plan` §4
+  would, without asking.
 - **§7 hand-off to `finishing-a-development-branch` is skipped.** Steps D–F replace it.
 
 Still binding, so still stops the loop for the user: a self-contradictory plan, a task scored 8–10

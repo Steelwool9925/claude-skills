@@ -188,10 +188,35 @@ budget summary, replacing a re-read of the whole ledger.
 
 - Line builders (pure): `statLine`, `approvedLine`, `correctionsLine`, `testsLine`.
 - `appendLine(ledgerPath, line)` — appends one line.
+- `checkLine` / `check(ledgerPath, milestone, item, status, by, evidence)` — one `CHECK` verdict on one plan checklist item
+  (`ACHIEVED` or `NOT_ACHIEVED`, `by` `claude` or `user`, evidence required); the last line per item wins.
+- `approve(ledgerPath, milestone, by = 'user')` — appends the `APPROVED` line only when the milestone's checklist is fully
+  achieved (see `milestone-gate`); throws and writes nothing otherwise. `gateStatus(ledgerPath, milestone)` is the read-only form.
 - `rollup(text, { ceiling = 350000, maxTaskTokens = 40000 })` / `rollupFile(path, opts)` → `{ tasks,
   tokens, remaining, ceiling, nearCeiling, perRepo, rounds, approved, correctionRound }`. A task
   logged in several fix rounds counts once in `tasks`, but every line's tokens count toward spend.
   `nearCeiling` is true when `remaining <= maxTaskTokens` — the hard-stop-and-ask trigger.
+
+## milestone-gate
+
+`tooling/lib/milestone-gate.mjs` — acceptance checklists for plan milestones. `plan-feature` writes, under each milestone,
+`- [ ] M<N>.<k> | auto|user | <check>` lines; the plan's boxes stay unticked and status lives in the ledger's `CHECK` lines.
+
+- `parseChecklist(planText)` → `{ tier, milestones, items, malformed }` for the `(chosen)` tier.
+- `lintCheck(text)` / `lintPlan(planPath)` / `lintPlanText(text)` — rejects vague words ("works", "correctly", "as expected", "should"…),
+  items naming no observable result (a `code span`, a number or a "quoted string"), a milestone with no items, duplicate or malformed
+  lines. `plan-feature` runs `milestone-gate.lintPlan` right after writing a plan.
+- `gate({ planText, ledgerText, milestone })` → `{ ok, total, achieved, pending, notAchieved, needsUser }`. A `user` item counts only
+  with `by=user`. A plan with no checklist items (written before this existed) or with no readable chosen tier does not block.
+- `ledgerPlanPath`, `gateLedger` find the `FEATURE_PLAN_<Name>.md` beside `<Name>.ledger.md`; `formatGate` words a refusal.
+
+```
+node ~/.claude/skills/tooling/cli.mjs milestone-gate.lintPlan '["<plan path>"]'
+node ~/.claude/skills/tooling/cli.mjs ledger.check '["<ledger>", 2, "2.1", "ACHIEVED", "claude", "<evidence>"]'
+node ~/.claude/skills/tooling/cli.mjs ledger.approve '["<ledger>", 2]'
+```
+
+Hook #19 (`approval-gate`) applies the same gate to an `APPROVED` line written by hand.
 
 ## roadmap
 
