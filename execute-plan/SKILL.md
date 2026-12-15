@@ -1,7 +1,7 @@
 ---
 name: execute-plan
 description: Execute an approved FEATURE_PLAN milestone by milestone in-session under a 350k token ceiling with user-test pauses, then cleanup-crew; --roadmap works Active roadmap items. Use for /execute-plan.
-argument-hint: '[--roadmap] [--optimism <1-5>]'
+argument-hint: '[--roadmap]'
 disable-model-invocation: false
 allowed-tools: Bash, Read, Write, Edit, Glob, Grep, Skill, AskUserQuestion
 ---
@@ -80,7 +80,8 @@ the plan projected, say so at the same checkpoint, even when output tokens look 
 Break the current milestone into the **smallest possible single-step atomic tasks** — "create
 interface X", "implement method Y", "update unit test Z". For each, write a self-contained brief:
 goal, files, interfaces produced by earlier tasks, acceptance criteria, and the plan's global
-constraints. If the plan carries a `## Design Direction` and the task touches a UI file, include
+constraints, which include the code-comment rule (`_shared/pipeline-contract.md` "Code comments":
+comments say what the code does, never why, in 3-4 precise lines at most). If the plan carries a `## Design Direction` and the task touches a UI file, include
 it verbatim in the brief's global constraints — this is what keeps every UI task visually
 consistent without re-deriving style choices per task.
 
@@ -88,6 +89,11 @@ Every brief that adds or changes logic also carries a **test obligation**: the e
 to extend (or "none found"), the branches the change introduces, and the plan test cases it
 satisfies. Tasks that touch only trivial code (§3b) state "no test". Do not decompose "write
 tests" as its own task — tests belong to the task whose branches they cover, so §3b can merge them.
+
+Read the milestone's `**Done when**` checklist (`- [ ] M<N>.<k> | auto|user | <check>`) before
+decomposing, and make sure every item is covered by at least one task's brief. An item no task
+could satisfy, or one worded so loosely that two readers would disagree, is a plan defect:
+STOP and escalate it as §4 says, never reinterpret it to fit what got built.
 
 Score each task against its own brief using the task-level rubric in
 `~/.claude/skills/_shared/complexity-scoring.md`. There is no tier to dispatch to — you implement
@@ -123,6 +129,12 @@ After every task, verify the diff yourself against:
 Check adherence to the architecture map, syntax correctness, logical errors, and alignment with
 the atomic task goal — and, for a UI diff, adherence to the plan's Design Direction (style,
 palette, typography, component patterns).
+
+**Check every comment the diff adds or changes** against `_shared/pipeline-contract.md` "Code
+comments". Rewrite, in this session, any comment that explains why instead of what, runs past four
+lines, or is vague enough that it would fit a dozen other functions. Delete one that only repeats
+the name of what it sits on. A why-comment is not a harmless extra: the reason belongs in the
+commit message or the plan.
 
 **Verify with a fresh, skeptical read — don't rubber-stamp your own implementation.** Re-read the
 diff as if someone else wrote it: re-derive what it should do from the brief before checking what
@@ -214,11 +226,29 @@ file. Append one line per task, after it is implemented and verified:
 STAT | task=<N> | score=<1-10> | repo=<name> | round=<k> | status=<DONE|DONE_WITH_CONCERNS|BLOCKED|NEEDS_CONTEXT|PASS|FAIL> | tokens=<n>
 ```
 
-On a milestone's hard-stop approval (§6), append one more line:
+**Checklist verdicts.** The plan's `Done when` items are never ticked in the plan. Record one line
+per item, with what you ran or saw as evidence; the last line for an item wins, so a failed item is
+re-checked by appending a new line, never by editing an old one:
 
 ```
-APPROVED | milestone=<N> | by=user
+CHECK | milestone=<N> | item=<N.k> | status=<ACHIEVED|NOT_ACHIEVED> | by=<claude|user> | evidence=<what was run or seen>
 ```
+
+Write it with `node ~/.claude/skills/tooling/cli.mjs ledger.check '["<ledger>", <N>, "<N.k>", "ACHIEVED", "claude", "<evidence>"]'`
+(it rejects a missing field, an unknown status or an item from another milestone). `by=user` only
+ever comes from the user's own answer (§6), never from you.
+
+On a milestone's hard-stop approval (§6), append one more line, **only through the gate**:
+
+```
+node ~/.claude/skills/tooling/cli.mjs ledger.approve '["<ledger>", <N>]'
+```
+
+which writes `APPROVED | milestone=<N> | by=user`, but refuses, writing nothing, until every item of
+that milestone has a latest verdict of ACHIEVED and every `user` item was marked `by=user`.
+`ledger.gateStatus` reports the same check read-only. Hook #19 (`approval-gate`) denies a
+hand-written `APPROVED` line under the same rule. A plan written before checklists existed has no
+items, and approves as it always did.
 
 This is the only record that a milestone actually cleared its hard stop — `/cleanup-crew`'s step 8
 (`plan-pruning`) reads it back to decide whether a finished plan is safe to delete, comparing it
@@ -233,7 +263,7 @@ CLEANUP | milestone=<N> | commit=<hash> | push=<ok|failed|skipped>
 ```
 
 `plan-pruning` and the ledger rollup match only `STAT`, `APPROVED` and `CORRECTIONS` lines, so this
-line is safe alongside them.
+line and the `CHECK` lines are safe alongside them.
 
 `score=` is the task's complexity-scoring result from §2 — keep it even after a later round fixes
 the task, so a resumed run can see how much scrutiny it got without re-deriving the call.
@@ -295,15 +325,27 @@ over it.
 
 If the target is not a git repo at all, say so and build in place — there is nothing to branch.
 
-Execute tasks sequentially until the milestone is complete, run the §3b milestone sweep, then
-**hard stop** and print exactly:
+Execute tasks sequentially until the milestone's tasks are done, run the §3b milestone sweep, then
+**run the milestone's checklist** before any stop. For every `auto` item: run exactly the command or
+step the item names, compare with the exact result it states, and `ledger.check` it ACHIEVED with
+the evidence, or NOT_ACHIEVED with what you saw instead. A NOT_ACHIEVED item is a failed task: fix
+it as §4 would and re-check it; the milestone is not complete and you do not stop for the user
+while any `auto` item is NOT_ACHIEVED. Then **hard stop**, printing the checklist with each item's
+status and evidence, the `user` items marked "needs you", and exactly:
 
 > Milestone [X] complete. Please run your tests and verify the functionality. Type 'Approve' to
 > begin the next milestone, or provide feedback for corrections.
 
-Wait for explicit input. Do not decompose the next milestone until approved. On approval, append
-the milestone's `APPROVED | milestone=<N> | by=user` line to the ledger (§5), then run cleanup
-(§6b) before decomposing the next milestone.
+Wait for explicit input. Do not decompose the next milestone until approved.
+
+- **Feedback** — corrections, then re-check every item a change could affect (a new verdict line
+  each) and stop again.
+- **'Approve'** — it asks for your sign-off on the milestone, and does not mark anything achieved by
+  itself. First ask the user about each `user` item still unmarked (`AskUserQuestion`, at most 4
+  per call: *Achieved* / *Not achieved*) and `ledger.check` each answer with `by=user`. Any *Not
+  achieved* is feedback. When every item is ACHIEVED, run `ledger.approve`; if it refuses, do not
+  write the line any other way, fix what it names. Then run cleanup (§6b) before decomposing the
+  next milestone.
 
 ## 6b — Cleanup after each approved milestone
 
@@ -329,13 +371,14 @@ fails or is declined, do not start the next milestone until the user decides.
 ## 7 — Finish
 
 Run the plan's end-to-end verification section plus a final whole-branch review. Declare done
-only when **all** acceptance criteria and test cases pass — evidence before assertions. Then run
+only when **all** acceptance criteria and test cases pass and every milestone has its `APPROVED`
+line (so every checklist item was ACHIEVED) — evidence before assertions. Then run
 cleanup-crew's step 8 (plan pruning), and step 9 if no work remains (§6b), and hand off to
 `finishing-a-development-branch`, or report status plainly if the target is not git.
 
 ## 8 — Roadmap execution
 
-`/execute-plan --roadmap [--optimism <1-5>]` works through every `Active` row of
+`/execute-plan --roadmap` works through every `Active` row of
 `.claude/roadmap.md`, one item at a time, looping build / `test-feature` / `kevin` / corrections
 until both come back clean (5 correction rounds max, hard pause between items). **Read
 `execute-plan/roadmap.md` (next to this file) now and follow it in full.** Per-milestone hard stops
@@ -357,6 +400,7 @@ writes code for micro-tasks; everything else, including tests, verification, the
 | Mark a Haiku micro-task done because its progress line says `DONE` | Read its diff yourself (§3). The line is a claim. |
 | Skip the fresh, skeptical re-read in §3 because you just wrote the diff | That's exactly the diff most likely to get a rubber-stamp. Re-derive intent from the brief before checking the code. |
 | Treat a task scored 8-10 as routine because you implemented it yourself | Tell the user the score; with the advisor enabled call `advisor` instead of asking, otherwise ask whether the session should be running Opus tier before continuing. |
+| Leave a comment that says why ("because", "so that", "workaround", "per the plan") | Comments say what the code does, in 3-4 precise lines at most. Rewrite it as a what, or delete it (§3). |
 | Add a new test file or test method without checking for an existing one to extend | §3b step 1. Extend or parameterize first; new tests are the last resort. |
 | Keep a test because "more coverage can't hurt" | A test that adds no line or branch coverage and covers no plan case is deleted or merged. |
 | Write a test that only verifies a mock call, restates the code, or asserts nothing | Rejected under §3b. Assert observable behaviour. |
@@ -375,6 +419,10 @@ writes code for micro-tasks; everything else, including tests, verification, the
 | Auto-advance to the next roadmap item without asking | §8 step 5 is a hard pause. Ask before starting the next item. |
 | Keep looping corrections past the round ceiling | 5 rounds, then stop and ask. Never loop past it unasked. |
 | Execute a `Future` roadmap row | Skip it — plan-feature's Design checkpoint means it isn't meant to be built yet. |
+| Print the hard stop while an `auto` checklist item is NOT_ACHIEVED or unchecked | The milestone is not complete. Run the item, fix, re-check, then stop. |
+| Write `by=user` on a `user` item because the user said 'Approve' | Only the user's own answer to the per-item question marks it. 'Approve' is a request for the gate, not a verdict. |
+| Reword a checklist item, or call it met "in spirit", because the build did something slightly different | The item is the contract. Escalate it as a plan defect (§4). |
+| Append `APPROVED` by hand, or edit an old `CHECK` line | Use `ledger.approve` and append new `CHECK` lines. The gate and hook #19 enforce it. |
 | Skip cleanup-crew after an approved milestone | §6b is part of the milestone. Run it after the `APPROVED` line, every time. |
 | Run cleanup-crew before the user types 'Approve', or on feedback | Only an approval triggers it. Feedback means corrections, not a commit. |
 | Run cleanup-crew's plan pruning or handoff removal mid-run | Steps 8 and 9 are deferred (§6b); the plan, ledger and handoff are live recovery state. |
@@ -383,7 +431,7 @@ writes code for micro-tasks; everything else, including tests, verification, the
 
 ## Next step
 
-Single-plan mode: `/test-feature --plan <path> --optimism <1-5>` grades the result. Name it; do
+Single-plan mode: `/test-feature --plan <path>` grades the result. Name it; do
 not invoke it. Roadmap mode (§8) already invokes `test-feature` and `kevin` itself as part of the
 convergence loop — nothing further to name once a run finishes.
 

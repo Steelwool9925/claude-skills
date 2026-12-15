@@ -28,6 +28,8 @@ export const REGISTRY = [
   ['PreToolUse', 'Agent|Task|Workflow', 'agent-guard.mjs', 5],
   ['PreToolUse', 'Skill|Write|Edit|MultiEdit|NotebookEdit|Read|Grep|Glob', 'skill-scope.mjs', 5],
   ['PreToolUse', 'Write|Edit|MultiEdit', 'handoff-ledger.mjs', 5],
+  // #19 approval gate: no APPROVED ledger line while the milestone's checklist is incomplete.
+  ['PreToolUse', 'Write|Edit|MultiEdit|Bash|PowerShell', 'approval-gate.mjs', 10],
   ['PreToolUse', 'mcp__claude-artifacts__.*', 'map-hooks.mjs', 5],
   ['PostToolUse', 'Write|Edit|MultiEdit', 'handoff-ledger.mjs', 5],
   ['PostToolUse', 'Write|Edit|MultiEdit', 'map-hooks.mjs', 40],
@@ -56,7 +58,8 @@ export const REGISTRY = [
 // parent of the hooks folder, in the repo and in the install target alike). Hooks import them with a
 // try/catch and silently do nothing when they are absent, so a fresh install must copy them and
 // `--check` must flag them. Closure: hooks/loop-guard -> lib/loop-guard; hooks/repo-facts -> lib/repo-facts
-// (-> lib/loop-guard, hooks/redactor); hooks/ceiling-guard -> lib/token-cost -> lib/complexity-scoring -> config.
+// (-> lib/loop-guard, hooks/redactor); hooks/ceiling-guard -> lib/token-cost -> lib/complexity-scoring -> config;
+// hooks/approval-gate -> lib/milestone-gate.
 export const SUPPORT_FILES = [
   'cli.mjs',
   'lib/loop-guard.mjs',
@@ -64,6 +67,7 @@ export const SUPPORT_FILES = [
   'lib/token-cost.mjs',
   'lib/complexity-scoring.mjs',
   'lib/redactor.mjs',
+  'lib/milestone-gate.mjs',
   'config/complexity-scoring.json'
 ]
 const TOOLING_DIR = path.dirname(HOOKS_DIR)

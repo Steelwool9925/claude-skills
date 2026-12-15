@@ -1,7 +1,7 @@
 ---
 name: test-feature
-description: Grade an implemented feature against its plan at --optimism 1-5 (coverage, completeness, security, deployment) and write a go/no-go report. Use for /test-feature.
-argument-hint: '--plan <FEATURE_PLAN_Name.md> --optimism <1-5>'
+description: Grade an implemented feature against its plan with a user-approved test plan, a run of every check and an adequacy gate, then write a go/no-go report. Use for /test-feature.
+argument-hint: '--plan <FEATURE_PLAN_Name.md>'
 disable-model-invocation: false
 allowed-tools: Bash, Read, Write, Glob, Grep, AskUserQuestion
 ---
@@ -10,7 +10,7 @@ allowed-tools: Bash, Read, Write, Glob, Grep, AskUserQuestion
 
 ## Constraint — read this first
 
-**This skill writes exactly one file: the report. It never edits source and never commits.**
+**This skill writes exactly two files: the test plan and the report. It never edits source and never commits.**
 
 You diagnose and recommend. Fixes go back through `/execute-plan`, or to `/simplify` for
 mechanical cleanups. A reviewer that silently rewrites the code under review has destroyed the
@@ -20,7 +20,7 @@ evidence.
 evaluation vector, and the §7 correctness pass — in the current session yourself. Dispatching a
 subagent for a vector or a repo fragments the evidence trail this report depends on.
 
-Usage: `/test-feature --plan <path to FEATURE_PLAN_<Name>.md> --optimism <1-5>`
+Usage: `/test-feature --plan <path to FEATURE_PLAN_<Name>.md>`
 
 Artifact paths come from `~/.claude/skills/_shared/pipeline-contract.md`. The model floor below
 comes from `~/.claude/skills/_shared/complexity-scoring.md`. Capture the diff of the files listed
@@ -50,51 +50,56 @@ Read the plan's `**Complexity:**` line (from the plan §0 located, if one was fo
 design rigor. Look the required tier up deterministically rather than re-reading the table by eye:
 
 ```bash
-# --optimism 1-3, any plan complexity
-node ~/.claude/skills/tooling/cli.mjs complexity-scoring.modelForGate '["gradingLevel", null, {"mode":"test-feature-low-optimism"}]'
-# --optimism 4-5, with the plan's Complexity score
+# the plan's Complexity score is known
 node ~/.claude/skills/tooling/cli.mjs complexity-scoring.modelForGate '["gradingLevel", <score>, {"mode":"test-feature-high-optimism"}]'
+# no plan, or no Complexity line
+node ~/.claude/skills/tooling/cli.mjs complexity-scoring.modelForGate '["gradingLevel", null, {"mode":"test-feature-low-optimism"}]'
 ```
 
-Returns `{"model": "sonnet5" | "opus5", "note": "..."}`. Check the required tier against the model
-actually powering this session. If the session already meets or exceeds it, continue. **If the
-`advisor` tool is enabled, skip the ask below:** call `advisor` before grading and note
-`model gate: advisor active` in the report header (`_shared/session-rules.md` §1). Otherwise, tell
-the user the plan's complexity, the chosen `--optimism` level, and the required tier; ask them to
-switch (`/model`) and wait — don't grade a High-complexity feature at optimism 4-5 under a
+The mode names are historical; there is one posture (§1) and the high lookup is the one that
+applies whenever a score exists. Returns `{"model": "sonnet5" | "opus5", "note": "..."}`. Check the
+required tier against the model actually powering this session. If the session already meets or
+exceeds it, continue. **If the `advisor` tool is enabled, skip the ask below:** call `advisor`
+before grading and note `model gate: advisor active` in the report header
+(`_shared/session-rules.md` §1). Otherwise, tell the user the plan's complexity and the required
+tier; ask them to switch (`/model`) and wait — don't grade a High-complexity feature under a
 lower-tier model "just this once." If they explicitly choose to proceed anyway, note it in the
 report's header so `/execute-plan`'s correction loop and any later reviewer can see the report was
 produced below the required tier.
 
 No plan, or a plan with no `**Complexity:**` line (per §0's no-plan fallback)? There's no design
-score to match — call the `test-feature-low-optimism` lookup regardless of the chosen `--optimism`
-level; it's a flat Sonnet 5 floor either way.
+score to match — use the second lookup; it's a flat Sonnet 5 floor.
 
-## 1 — Optimism scale
+## 1 — Posture
 
-`--optimism` drastically alters your posture. Default to **3** if omitted.
+Trust nothing. Assume the code is fragile and under attack: look for ways it will break, scrutinise
+data bounds, error handling, thread safety and resource leaks, and hunt obscure vulnerabilities,
+catastrophic deployment hazards and severe algorithmic inefficiency. Every run builds and runs for
+real, and costs accordingly — say so before starting on a large repo.
 
-| Level | Posture | Runs tests? |
-|---|---|---|
-| **1** Fully optimistic | Assume the code works. Basic completeness check against the plan. Glaring syntax errors or catastrophic build failures only. | No |
-| **2** Standard | Basic logic flaws and standard best practices. | No |
-| **3** Thorough *(default)* | Investigate edge cases. Common security vulnerabilities (SQL injection, XSS) and basic performance bottlenecks. | **Yes** |
-| **4** Pessimistic | Actively look for ways the code will break. Scrutinise data bounds, error handling, thread safety, resource leaks. | **Yes** |
-| **5** Paranoid | Trust nothing. Assume the code is fragile and under attack. Obscure vulnerabilities, catastrophic deployment hazards, severe algorithmic inefficiency. | **Yes** |
-
-Levels 1–2 reason statically over the diff and are cheap. Levels 3–5 build and run for real, and
-cost accordingly — say so before starting a level 4 or 5 run on a large repo.
-
-**Automate every run.** Levels 3–5 execute tests through the repo's own framework, and any UI, E2E
+**Automate every run.** Tests execute through the repo's own framework, and any UI, E2E
 or API behaviour the feature adds is exercised with Playwright (the repo's setup, else
 `~/.claude/skills/browser-runner/runner.mjs`) rather than judged from source. Rule, preference
 table and the ask-the-user fallback: `~/.claude/skills/_shared/session-rules.md` §2. Where a check
 cannot be automated, ask the user (with alternatives) instead of dropping to static reasoning, and
 record `automation: <method>` per check in the report.
 
+## 1b — The test plan, approved before any run
+
+Before anything is run, write `.claude/reports/TEST_PLAN_<Name>.md` and get the user's approval.
+**Read `test-feature/test-plan.md` (next to this file) and follow it in full.** In short:
+
+1. Confirm the **standard use** with the user (one question for the whole set of steps).
+2. List **scenarios**: the existing tests, the plan's acceptance criteria, and attacks on each.
+3. Write a **checklist** of `auto` and `user` items, each with an exact expected result and the
+   steps and scenarios it covers.
+4. Lint it with `test-gate.lintTestPlan`, then ask the user to approve it. No approval, no run.
+5. **Challenge deviations**: whenever the code does something the user's description does not say,
+   before or during the run, ask which one is wrong and record it.
+
 ## 2 — Stack detection and coverage
 
-Detect by marker file and run the matching command at optimism 3+:
+Detect by marker file and run the matching command:
 
 `map.mjs scan` reports the detected stack. Match it to a command:
 
@@ -145,7 +150,7 @@ For changed and critical files, **list the specific uncovered lines and branches
 If no marker matches, or the repo has no test projects at all, say so explicitly and **ask the user
 how to proceed** (`_shared/session-rules.md` §2): offer adding a minimal automated test or
 Playwright check, supplying the command, or static reasoning for the rest of the review (labelled
-as such at optimism 3+). At optimism 1–2 static reasoning stays the default.
+as such). A check that could not be run is `BLOCKED` in the checklist, which keeps the run inadequate.
 
 **Read the repo's own docs before judging anything.** `map.mjs scan` reports them as
 `projectDocs`. A `CLAUDE.md` or `ONBOARDING.md` states the real build and test commands, the
@@ -165,7 +170,7 @@ If the plan names more than one repo (its `**Repos:**` line and the manifest's R
 - **Check that the repos still agree.** Each repo passing its own tests says nothing about the
   contract between them. Verify that a changed route, DTO, queue message shape or generated
   client was updated on both sides — this is the failure mode unit tests structurally cannot
-  catch, and at optimism 3+ it is mandatory.
+  catch, and it is mandatory.
 
 ## 2b — End-to-end trace (systematic debugging)
 
@@ -173,8 +178,8 @@ Coverage says which lines ran, not whether the feature works entry to exit. **Re
 `test-feature/trace.md` (next to this file) before tracing and follow it in full:** invoke
 `systematic-debugging` (Phase 1–3 only, never edit source), trace entry point → layers →
 persistence → response, reproduce, instrument boundaries without touching source, one hypothesis at a
-time, record trigger/evidence/root cause. The depth table scales with `--optimism`; cross-repo
-features are traced across the seam.
+time, record trigger/evidence/root cause. Trace at full depth; cross-repo features are traced
+across the seam.
 
 ## 3 — Evidence before assertions
 
@@ -201,7 +206,7 @@ is a finding. Flag each of these as a **Warning**, never a Critical Failure, wit
 suggestion as a Correction Plan item (repo, file, which tests to merge or parameterize):
 
 - **Overlapping tests** — several tests driving the same unit through the same branches, where one
-  test or one parameterized table would do. At level 3 and above, show it: the coverage of the
+  test or one parameterized table would do. Show it: the coverage of the
   suite with a suspect test removed, from the real tool, equals the coverage with it present.
 - **Unparameterized duplicates** — copy-pasted tests differing only in input and expected output.
 - **Mock-echo and assertion-free tests** — already flagged above; also count them as redundant.
@@ -213,7 +218,7 @@ never flagged for removal, only for merging.
 
 ## 5 — Mandatory evaluation vectors
 
-Every level evaluates all five. Intensity scales with optimism; **none may be skipped.**
+Evaluate all five at full intensity; **none may be skipped.**
 
 1. **Completeness** — does the code fulfil every requirement and milestone in the plan file?
 2. **Vulnerabilities and security hazards** — authentication bypasses, injection flaws, data
@@ -253,14 +258,23 @@ and efficiency cleanups. De-duplicate against findings you already made in §4�
 
 ## 8 — Output
 
-Write `.claude/reports/TEST_REPORT_<Name>.md`:
+Run the gate (`test-feature/test-plan.md` §7) first, then write `.claude/reports/TEST_REPORT_<Name>.md`:
 
 ```markdown
 # Test Report — <Name>
-Plan: <path, or "none — sourced from map files (<paths>)" per §0>   Optimism: <n>   Generated: <ISO date>
+Plan: <path, or "none — sourced from map files (<paths>)" per §0>   Test plan: <TEST_PLAN path>   Generated: <ISO date>
 
 ## Verdict
-<one line: ship / fix first / do not ship>
+<one line: ship / fix first / do not ship — ship only when the gate is ok and Critical Failures is empty>
+
+## Gate
+<the formatted gate sentence>
+
+## Checklist results
+- T1 | PASS | by=claude | <command and the output line>
+
+## Deviations
+- D1 | <what differs from the user's description> | resolution=open|code-wrong|description-wrong
 
 ## Passes
 ## Warnings
@@ -289,14 +303,17 @@ For a cross-repo feature the report goes to `<container>/.claude/reports/TEST_RE
 
 ## Common mistakes
 
-- Editing source. This skill writes one file: the report.
+- Editing source. This skill writes two files: the test plan and the report.
+- Running anything before the user has approved the test plan, or approving it for them.
+- Stopping the run at the first failed item, or marking a `user` item PASS yourself.
+- Settling a deviation yourself instead of asking the user which side is wrong.
 - Spawning a subagent for any part of the grading, including the §7 correctness pass.
 - Quoting a coverage number without the command output that produced it.
 - Asking for more tests to lift coverage, or flagging redundant tests as Critical. Redundancy is a
   Warning with a merge suggestion.
 - Reporting "tests pass" when the build actually failed.
-- Skipping a mandatory vector because the optimism level is low. Scale intensity, never skip.
-- Grading a High-complexity plan at optimism 4-5 under a model below the required tier instead of
+- Skipping a mandatory vector.
+- Grading a High-complexity plan under a model below the required tier instead of
   telling the user and asking them to switch.
 - Invoking `/code-review` or the `code-review` skill at all — it forks a subagent regardless of mode; do the correctness pass inline instead.
 - Applying the .NET checklist to a Flutter or Node repo — or to the wrong repo in a workspace.

@@ -3,7 +3,7 @@ name: pigeon
 description: Run one feature end-to-end through eleven chained personas in one session (handoff docs; hard pauses at cost checkpoint, backward hops, security findings); --resume supported. Triggered by /pigeon.
 argument-hint: '"<task description>" [--name <Name>] | --resume <Name>'
 disable-model-invocation: false
-allowed-tools: Bash, Read, Write, Edit, Glob, Grep, Skill, AskUserQuestion
+allowed-tools: Bash, Read, Write, Edit, Glob, Grep, Skill, AskUserQuestion, WebSearch
 ---
 
 # pigeon
@@ -41,9 +41,9 @@ Usage:
 
 | # | Persona-id | File | Required model | Role |
 |---|---|---|---|---|
-| 1 | `task-researcher` | `personas/01-task-researcher.md` | Sonnet 5.5 (`claude-sonnet-5-5`) | entry point; defines the problem |
-| 2 | `business-aligner` | `personas/02-business-aligner.md` | Sonnet 5.5 (`claude-sonnet-5-5`); Opus 5.5 (`claude-opus-5-5`) when `plan-feature` scores the feature 8–10 | locates it, runs `plan-feature`, cost/timeline checkpoint |
-| 3 | `ui-designer` | `personas/03-ui-designer.md` | Sonnet 5.5 (`claude-sonnet-5-5`) | designs new UI — conditional, skipped when no frontend surface |
+| 1 | `task-researcher` | `personas/01-task-researcher.md` | Sonnet 5.5 (`claude-sonnet-5-5`) | entry point; challenges your premise and approach with web search, then defines the problem |
+| 2 | `ui-designer` | `personas/02-ui-designer.md` | Sonnet 5.5 (`claude-sonnet-5-5`) | challenges the UI decisions (user and flow, core pattern, accessibility, states) with web search, then designs and gets your sign-off before the plan exists — conditional, skips itself when the task has no frontend surface |
+| 3 | `business-aligner` | `personas/03-business-aligner.md` | Sonnet 5.5 (`claude-sonnet-5-5`); Opus 5.5 (`claude-opus-5-5`) when `plan-feature` scores the feature 8–10 | locates it, runs `plan-feature` once the UI design exists (milestone checklists), cost/timeline checkpoint |
 | 4 | `software-developer` | `personas/04-software-developer.md` | Sonnet 5.5 (`claude-sonnet-5-5`) | runs `execute-plan` |
 | 5 | `refactor-developer` | `personas/05-refactor-developer.md` | Sonnet 5.5 (`claude-sonnet-5-5`) | runs `simplify` right after the build |
 | 6 | `ux-reviewer` | `personas/06-ux-reviewer.md` | Sonnet 5.5 (`claude-sonnet-5-5`) | judges how the running app looks for its type, via `ui-ux-pro-max` — conditional, skips itself when no UI touched |
@@ -60,7 +60,7 @@ not in the personas. Personas 7-9 read `gh pr checks` and keep only the judgment
 The required model is also written as a `Required model:` line at the top of each persona file;
 the two must agree (this table is the source of truth if they ever drift). It is a **minimum**
 (Haiku < Sonnet < Opus). Only Opus personas (8) justify a switch; every model change busts the
-prompt cache, so personas are sized to avoid switching. Persona 2 defers its Opus escalation to
+prompt cache, so personas are sized to avoid switching. Persona 3 defers its Opus escalation to
 `plan-feature`'s own complexity gate (score 8–10), which asks the user to `/model` itself unless
 the advisor is enabled. With the advisor enabled, persona 8 is the only persona that asks.
 
@@ -74,14 +74,14 @@ Repeat until a handoff's `Next:` is `"none — run complete"`:
    every hop including the first, backward hops and resumes:
    - Read the required model from the §1 table and compare it to the model this session is
      running (the model ID in the system prompt's "You are powered by …" line). The requirement
-     is a **minimum** (Haiku < Sonnet < Opus). For persona 2 the minimum is Sonnet; the Opus
+     is a **minimum** (Haiku < Sonnet < Opus). For persona 3 the minimum is Sonnet; the Opus
      escalation is `plan-feature`'s own gate and is not re-checked here.
    - Running model equals or exceeds the minimum → continue to step 2. If it exceeds it, add one
      line to the telegraph: "running <model>; <persona> needs only <minimum>". Never stop for it.
    - **Advisor enabled** (an `advisor` tool is callable — `_shared/session-rules.md` §1) and the
      persona is **not** `cybersecurity-expert` → no switch ask, no hard stop, no waiver phrase.
      Continue to step 2 and add to the telegraph: "model gate: advisor active (running <model>;
-     <persona> needs <minimum>)". The persona's own `Advisor:` call covers the review. Persona 2's
+     <persona> needs <minimum>)". The persona's own `Advisor:` call covers the review. Persona 3's
      Opus escalation inside `plan-feature` is waived the same way.
    - Running model is below the minimum (advisor not enabled, **or** the persona is
      `cybersecurity-expert`, which is never waived) → **hard stop.** Do no persona work, write no handoff, change nothing. Say, plainly:
@@ -135,15 +135,22 @@ evidence that contradicts it.
 
 ## 3 — Conditional skips: `ui-designer` and `ux-reviewer`
 
-`ui-designer`: the skip decision is `business-aligner`'s own (persona 2's file), not a second check
-here: it reads the plan's File Impact Manifest (from the `plan-feature` run it just did) and routes
-`Next:` straight to `software-developer` when no touched file matches a recognizable UI
-path/extension, noting the skip in its `Reason:` line.
+`ui-designer` runs before the plan exists, so the skip decision is its own (persona 2's file): it
+decides from the problem statement and the repo whether the task touches anything a person sees or
+operates, and when not it writes a short handoff routing to `business-aligner` with the skip in
+`Reason:`. When it does not skip, it questions the UI decisions the way persona 1 questions the
+premise (web search, one question per decision) and pauses for the user to approve the design.
+`business-aligner` then checks that decision against the plan's File Impact Manifest
+(from the `plan-feature` run it just did): a UI file with no design routes back to `ui-designer`,
+a backward hop that pauses for the user.
 
 `ux-reviewer`: the skip decision is its own (persona 6's file), by the same manifest rule — when no
 UI path is touched it writes a short handoff routing to `test-engineer` with the skip in `Reason:`.
 
-`pigeon` adds no separate detection logic for either.
+`pigeon` adds no separate detection logic for either. The plan is written after the UI design on
+purpose: `plan-feature` turns the design's screens and states into concrete, checkable items in
+each milestone's `Done when` checklist, which `execute-plan` must see ACHIEVED before the user is
+even asked to approve a milestone.
 
 ## 4 — `--resume`
 

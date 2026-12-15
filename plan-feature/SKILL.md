@@ -1,8 +1,8 @@
 ---
 name: plan-feature
 model: sonnet
-description: Turn an Azure DevOps ticket or description into a three-tier plan with File Impact Manifests, scored effort, milestones and pauses; writes only the plan. Use for /plan-feature.
-argument-hint: '[--ado <id> | "<description>"]'
+description: Turn an Azure DevOps ticket or description into a three-tier plan with File Impact Manifests, scored effort, milestones with verifiable done-when checklists, and pauses; writes only the plan. Use for /plan-feature.
+argument-hint: '[--ado <id> | "<description>"] [--design <ui-design-handoff>] [--fixes <Name>]'
 disable-model-invocation: false
 allowed-tools: Bash, Read, Write, Glob, Grep, AskUserQuestion, EnterPlanMode, ExitPlanMode, Skill
 tools-needed: Read, Write, Glob, Grep, Bash, AskUserQuestion, EnterPlanMode, ExitPlanMode
@@ -48,6 +48,16 @@ Carry both answers through the rest of this skill:
 - A roadmap item is also registered in `.claude/roadmap.md` — see the pipeline contract's
   artifact table and Section 6's Roadmap register.
 - A **future** roadmap item changes how Sections 4 and 5 read — see the callouts there.
+
+### Fix plan (`--fixes <Name>`)
+
+Used when a built feature failed testing. Skip the classification question: a fix plan is
+standalone and is never registered in the roadmap. The source is the failures, not a new
+description: read `.claude/reports/TEST_REPORT_<Name>.md`, `.claude/reports/KEVIN_REPORT_<Name>.md`
+if it exists, and the red CI checks the caller names. Write `.claude/plans/FEATURE_PLAN_<Name>-fixes.md`
+(never the original plan) with its own milestones, one per cluster of related failures, each with
+its own `Done when` checklist (Section 4) whose items re-check the failed test-plan items. The
+ledger for it is `.claude/plans/<Name>-fixes.ledger.md`.
 
 ### From Azure DevOps (`--ado <id>`)
 
@@ -162,7 +172,12 @@ info (Section 2): if the affected repo(s) carry a frontend stack (React, Vue, Bl
 SwiftUI, etc.) and the feature adds or changes a screen, page, view, or component, it's
 UI-touching.
 
-For a UI-touching feature, invoke the `ui-ux-pro-max` skill (`Skill` tool) with the feature's
+**`--design <path>`** names a UI design that already exists, written by `/pigeon`'s `ui-designer`
+before this plan. Read it and use it as the Design Direction instead of calling `ui-ux-pro-max`
+again; its screens, states and exact visible outcomes are what the `user` items of §4's
+checklists cite. If it conflicts with the repo's own style docs, say so and ask.
+
+For a UI-touching feature without `--design`, invoke the `ui-ux-pro-max` skill (`Skill` tool) with the feature's
 description, target stack, and any existing style/brand constraints from the repo's docs. Ask it
 for a **Design Direction**, not a mockup: the style, color palette, typography, and key component
 patterns this feature should follow, in a short paragraph plus a bullet list — a few sentences,
@@ -247,16 +262,46 @@ Prefer milestones that leave every repo independently deployable at the boundary
 impossible, say it plainly — an honest "these two must ship together" is worth more than a
 milestone split that pretends otherwise.
 
-End every milestone in the plan with this directive, addressed to the future implementing
-session:
+**Each milestone carries a `Done when` checklist.** It is the only definition of "this milestone
+is complete"; nothing else counts. One line per item, in exactly this form, ids `M<milestone>.<k>`:
 
-> **HARD STOP.** Do not begin the next milestone. Ask the user to test the feature up to this
-> point and wait for explicit approval before continuing.
+```
+**Done when**
+- [ ] M2.1 | auto | `dotnet test --filter BarcodeImport` exits 0 and prints "Passed: 6"
+- [ ] M2.2 | user | Open /assets/import, upload samples/ok.csv: the page shows "12 imported"
+```
+
+An item that two people could read differently is not an item. So:
+
+- **Binary.** Achieved or not, never partly. Split an item that hides two separate checks.
+- **Concrete.** Name the exact command, request, file or screen **and** the exact result to see:
+  an exit code, a number, a status code, a string, a row count, a file's content.
+- **No interpretation words.** "works", "correctly", "properly", "as expected", "looks good",
+  "handles", "should", "successfully" and their kin say nothing; the lint in §6 rejects them.
+- **`auto`** — Claude can run it and read the result itself: a command, a test, a request, a
+  Playwright step. Prefer it. Every plan-mandated test case and every acceptance criterion from
+  the ticket maps to at least one item, as does the milestone's build and test command exiting 0.
+- **`user`** — only a person can judge it (how a screen looks against the Design Direction, a
+  client's sign-off). Give the exact steps and the exact thing to see, and cite the UI design's
+  screens and states by name. Only the user can mark it achieved. If a command could check it, it
+  is `auto`.
+- A cross-repo milestone adds an item that shows the two sides agree on the contract (a concrete
+  command or request), not only that each repo passes alone.
+- Boxes stay `[ ]` in the plan; status is never written into it. `/execute-plan` records one
+  verdict per item in the ledger and cannot approve the milestone until every item is
+  ACHIEVED. Even then the user's approval is still required.
+
+End every milestone in the plan, after its checklist, with this directive, addressed to the
+future implementing session:
+
+> **HARD STOP.** Do not begin the next milestone until every Done-when item is ACHIEVED in the
+> ledger. Then ask the user to test the feature up to this point and wait for explicit approval
+> before continuing.
 
 **Future roadmap items skip the per-milestone HARD STOP.** The plan still needs testable
-milestones — a future item will eventually be executed — but pausing to ask for approval makes
-no sense on work nobody is running yet. Drop the blockquote above for a future item and place a
-single note in Contingency (Section 5) instead.
+milestones and their `Done when` checklists — a future item will eventually be executed — but
+pausing to ask for approval makes no sense on work nobody is running yet. Drop the blockquote
+above for a future item and place a single note in Contingency (Section 5) instead.
 
 ## 5 — Contingency
 
@@ -314,8 +359,25 @@ its `<Name>`, title, status (`Active`/`Future`), and the plan's path. Update the
 for a `<Name>` already present rather than duplicating it — a replan that moves an item from
 Future to Active is a status update, not a new entry.
 
+### Checklist lint
+
+Right after writing the artifact, lint its checklists:
+
+```bash
+node ~/.claude/skills/tooling/cli.mjs milestone-gate.lintPlan '["<path to the plan>"]'
+```
+
+`ok: false` lists each problem by item id (vague wording, no observable result, a milestone with no
+checklist, a duplicate or malformed line). Rewrite those items in the file and run it again until
+`ok: true`. This is a wording fix to a plan the user already approved; if a fix would change what a
+milestone delivers, tell the user and take it back through `ExitPlanMode` instead. Draft the
+checklists to these rules before `ExitPlanMode` so the lint rarely finds anything.
+
 Required headings, because `/execute-plan` parses them (`## Design Direction` only when Section
-2b actually ran — its absence is meaningful, not an omission):
+2b actually ran — its absence is meaningful, not an omission). Under each tier's `### Milestones`,
+every milestone is a `**M<N> — title**` block holding its test cases, its `**Done when**` checklist
+and the HARD STOP; `/execute-plan` and `tooling/lib/milestone-gate.mjs` parse the `**M<N> —` line
+and the checklist lines:
 
 ```
 ## Design Direction
@@ -351,6 +413,14 @@ row; classification, scoring, design, every question, `ExitPlanMode` and the pla
 - Quoting the user's wall-clock time instead of Claude Code's execution effort.
 - A File Impact Manifest that says "and related files" — it must be exhaustive.
 - Milestones that are layers rather than testable increments.
+- A `Done when` item that says "works correctly" or "looks right" instead of the exact command and
+  the exact result. If a reviewer could argue it either way, rewrite it.
+- Marking an item `user` because checking it is effort. `user` is for what only a person can
+  judge; everything a command can check is `auto`.
+- Ticking boxes or writing "achieved" into the plan. Status lives in the ledger, written by
+  `/execute-plan`.
+- A milestone with no checklist, or a checklist that leaves out an acceptance criterion from the
+  ticket.
 - Expanding tier 3 to full depth unasked.
 - Writing to ADO. Ingestion is GET-only.
 - **Planning a contract change in one repo and forgetting the consumer.** If the change crosses a

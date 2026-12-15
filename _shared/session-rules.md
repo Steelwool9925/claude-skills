@@ -10,7 +10,7 @@ from memory, a handoff or a plan.
 
 **When enabled, no skill asks the user to switch models.** Every model-floor gate (`plan-feature` §1
 feature-level, `execute-plan` task score 8-10, `kevin` §0b, `test-feature` §0b, `map-codebase` §0,
-`pigeon` §2 step 1a and persona 2's Opus escalation) is satisfied without a `/model` ask, a hard
+`pigeon` §2 step 1a and persona 3's Opus escalation) is satisfied without a `/model` ask, a hard
 stop or a waiver phrase. Instead:
 
 1. Still run the `modelForGate` lookup, so the required tier is known and recorded.

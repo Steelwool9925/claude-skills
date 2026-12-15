@@ -9,8 +9,8 @@ need_str() { grep -qF -- "$2" "$DIR/$1" 2>/dev/null || fail "$1 lacks: $2"; }
 forbid_str() { grep -qE -- "$2" "$DIR/$1" 2>/dev/null && fail "$1 must not contain: $2"; }
 
 for f in SKILL.md templates/handoff.md templates/RUN_LOG.md \
-         personas/01-task-researcher.md personas/02-business-aligner.md \
-         personas/03-ui-designer.md personas/04-software-developer.md \
+         personas/01-task-researcher.md personas/02-ui-designer.md \
+         personas/03-business-aligner.md personas/04-software-developer.md \
          personas/05-refactor-developer.md personas/06-ux-reviewer.md \
          personas/07-test-engineer.md personas/08-cybersecurity-expert.md \
          personas/09-infrastructure-specialist.md personas/10-release-notes-writer.md \
@@ -26,7 +26,7 @@ need_str SKILL.md "disable-model-invocation: false"
 forbid_str SKILL.md "^model:"
 
 # Persona registry: all 11 exact persona-id tokens must appear
-for t in task-researcher business-aligner ui-designer software-developer refactor-developer \
+for t in task-researcher ui-designer business-aligner software-developer refactor-developer \
          ux-reviewer test-engineer cybersecurity-expert infrastructure-specialist \
          release-notes-writer ship; do
   need_str SKILL.md "$t"
@@ -34,7 +34,7 @@ done
 
 # Registry order matches file numbering: row N must name personas/NN-<id>.md
 n=0
-for t in task-researcher business-aligner ui-designer software-developer refactor-developer \
+for t in task-researcher ui-designer business-aligner software-developer refactor-developer \
          ux-reviewer test-engineer cybersecurity-expert infrastructure-specialist \
          release-notes-writer ship; do
   n=$((n + 1))
@@ -57,8 +57,27 @@ need_str templates/RUN_LOG.md "| Hop | Persona | Direction | Next | Reason |"
 
 # Each persona wraps the right existing skill, or carries its own required marker
 need_str personas/01-task-researcher.md ".gitignore"
-need_str personas/02-business-aligner.md "plan-feature"
-need_str personas/03-ui-designer.md "software-developer"
+# Persona 1 challenges the premise and approach with web search, one question per decision
+need_str personas/01-task-researcher.md "WebSearch"
+need_str personas/01-task-researcher.md "AskUserQuestion"
+need_str personas/01-task-researcher.md "**D1 premise**"
+need_str personas/01-task-researcher.md "**D2 approach**"
+need_str personas/01-task-researcher.md "Decision record"
+need_str personas/01-task-researcher.md "never the user's project"
+need_str SKILL.md "AskUserQuestion, WebSearch"
+need_str personas/03-business-aligner.md "plan-feature"
+need_str personas/03-business-aligner.md "Done when"
+need_str personas/03-business-aligner.md "--design"
+need_str personas/02-ui-designer.md "business-aligner"
+need_str personas/02-ui-designer.md "ui-ux-pro-max"
+# Persona 2 challenges the UI decisions with web search, one question per decision, then asks for design sign-off
+need_str personas/02-ui-designer.md "WebSearch"
+need_str personas/02-ui-designer.md "AskUserQuestion"
+need_str personas/02-ui-designer.md "**U1 user and flow**"
+need_str personas/02-ui-designer.md "**U2 core pattern**"
+need_str personas/02-ui-designer.md "Decision record"
+need_str personas/02-ui-designer.md "Design sign-off (hard pause)"
+need_str personas/02-ui-designer.md "never the user's product"
 need_str personas/04-software-developer.md "execute-plan"
 need_str personas/05-refactor-developer.md "simplify"
 need_str personas/06-ux-reviewer.md "ui-ux-pro-max"
@@ -67,6 +86,13 @@ need_str personas/07-test-engineer.md "test-feature"
 need_str personas/07-test-engineer.md "kevin"
 need_str personas/07-test-engineer.md "pr-checks"
 forbid_str personas/07-test-engineer.md "Docker"
+# Persona 7 runs kevin even when testing failed and sends every failure to business-aligner for a fixes plan
+need_str personas/07-test-engineer.md "TEST_PLAN_"
+need_str personas/07-test-engineer.md "even when"
+need_str personas/07-test-engineer.md "Persona: business-aligner"
+forbid_str personas/07-test-engineer.md "--optimism"
+need_str personas/03-business-aligner.md "-fixes.md"
+need_str personas/03-business-aligner.md "--fixes"
 need_str personas/08-cybersecurity-expert.md "security-review"
 need_str personas/08-cybersecurity-expert.md "pr-checks"
 need_str personas/09-infrastructure-specialist.md "infrastructure"
@@ -81,8 +107,8 @@ need_str SKILL.md "i waive the model change"
 for p in "$DIR"/personas/*.md; do
   need_str "personas/$(basename "$p")" "Required model:"
 done
-for pair in 01-task-researcher:claude-sonnet-5-5 02-business-aligner:claude-sonnet-5-5 \
-            03-ui-designer:claude-sonnet-5-5 04-software-developer:claude-sonnet-5-5 \
+for pair in 01-task-researcher:claude-sonnet-5-5 02-ui-designer:claude-sonnet-5-5 \
+            03-business-aligner:claude-sonnet-5-5 04-software-developer:claude-sonnet-5-5 \
             05-refactor-developer:claude-sonnet-5-5 06-ux-reviewer:claude-sonnet-5-5 \
             07-test-engineer:claude-sonnet-5-5 08-cybersecurity-expert:claude-opus-5-5 \
             09-infrastructure-specialist:claude-sonnet-5-5 10-release-notes-writer:claude-sonnet-5-5 \
@@ -93,11 +119,10 @@ done
 
 # Advisor: shared rule plus the personas that call it
 need_str SKILL.md "2a — Advisor"
-for p in 01-task-researcher 02-business-aligner 04-software-developer 06-ux-reviewer \
+for p in 01-task-researcher 02-ui-designer 03-business-aligner 04-software-developer 06-ux-reviewer \
          07-test-engineer 08-cybersecurity-expert; do
   need_str "personas/$p.md" "advisor"
 done
-need_str personas/03-ui-designer.md "ui-ux-pro-max"
 
 # Every persona's Next target must be a registered persona-id (or the terminal marker)
 for f in "$DIR"/personas/*.md; do

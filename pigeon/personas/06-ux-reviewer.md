@@ -6,7 +6,7 @@ the UI design if `ui-designer` ran.
 
 ## Skip check
 
-Read the plan's File Impact Manifest, the same rule `business-aligner` uses for `ui-designer`. If no
+Read the plan's File Impact Manifest, the same rule `business-aligner` uses to check `ui-designer`'s decision. If no
 touched file is a recognizable UI path or extension (for a Godot project: scenes, themes and screen
 scripts under `game/`; for a web app: components, templates, styles), skip the review: write a
 short handoff saying so and route to `test-engineer`, with the skip in `Reason:`.

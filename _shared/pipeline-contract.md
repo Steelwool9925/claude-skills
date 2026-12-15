@@ -46,8 +46,11 @@ never add it to `.gitignore` and a repo's own `.gitignore` should not either.
 | Map index + search hints | `.claude/maps/index.md` | map-codebase | all |
 | Domain interaction graph | `.claude/maps/links.json` | map-codebase (`map.mjs links --write`) | map-codebase `verify`, plan-feature, execute-plan |
 | Feature plan | `.claude/plans/FEATURE_PLAN_<Name>.md` | plan-feature | execute-plan, test-feature |
+| Fix plan | `.claude/plans/FEATURE_PLAN_<Name>-fixes.md` | plan-feature (`--fixes`) | execute-plan |
 | Roadmap register | `.claude/roadmap.md` | plan-feature, execute-plan | plan-feature, execute-plan |
 | Execution ledger | `.claude/plans/<Name>.ledger.md` | execute-plan | execute-plan (resume), test-feature |
+| Fix-plan ledger | `.claude/plans/<Name>-fixes.ledger.md` | execute-plan | execute-plan (resume) |
+| Test plan (user-approved) | `.claude/reports/TEST_PLAN_<Name>.md` | test-feature | test-feature, pigeon test-engineer |
 | Test report | `.claude/reports/TEST_REPORT_<Name>.md` | test-feature | execute-plan (correction loop) |
 | Kevin (UAT) report | `.claude/reports/KEVIN_REPORT_<Name>.md` | kevin | execute-plan (correction loop) |
 | Kevin E2E report | `.claude/reports/KEVIN_REPORT_e2e-<ISO date>.md` | kevin (`--e2e`) | execute-plan (correction loop) |
@@ -166,7 +169,9 @@ feature are trivially associated:
 .claude/reports/TEST_REPORT_12345.md
 ```
 
-Never invent a second name for the same feature midway through the pipeline.
+Never invent a second name for the same feature midway through the pipeline. The one exception is a
+fix plan after failed testing: it keeps `<Name>` and adds the suffix `-fixes`
+(`FEATURE_PLAN_<Name>-fixes.md`, `<Name>-fixes.ledger.md`), so the original plan stays untouched.
 
 ---
 
@@ -219,6 +224,23 @@ bar for trivial chatter, not for a deliberate multi-x token jump — that decisi
 | "This fan-out is the routine cost of the ticket" | Routine or not, it is a deliberate multi-x jump over what you have spent. Ask. |
 | "The user said work autonomously" | That lowers the bar for chatter, not for a large spend. |
 | "It's read-only, so spending is fine" | Read-only tokens cost the same as any other tokens. |
+
+## Code comments
+
+Every skill that writes or edits code follows this, and so does any brief it hands to Haiku. A
+comment says **what the code does**. It never says **why** the code was written that way.
+
+- **What, not why.** Describe the behaviour: inputs, effect, result. Never justify the choice: no
+  "because", "so that", "in order to", "to avoid", "workaround", "hack", "per the plan", "as
+  requested", no plan, ticket or milestone ids, no history ("changed from..."), no alternatives
+  considered, no TODO. Reasons belong in the commit message, the plan or the PR.
+- **3-4 lines at most, each one precise.** Name the actual values, parameters, conditions and
+  results: "Returns the rows whose Status is Open, newest first", not "Gets the data". A comment
+  that needs more than four lines means the code needs a better name or a split, not more prose.
+- **Every kind of comment.** Line, block and doc comments (XML `///`, JSDoc, docstrings) alike.
+- **Only where it helps.** A comment that repeats the name of what it sits on adds nothing; omit it.
+- **Existing comments.** Leave them alone, except where a task changes the lines a comment sits
+  on: then rewrite it to this rule or remove it.
 
 ## No subagents, anywhere
 
